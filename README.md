@@ -58,8 +58,10 @@ Cloudflare Tunnel (~/.cloudflared/config.yml, host photo.auranagold.in)
 * Code lives in `/Users/bahadur/PhotoManager`; `.env` there sets
   `ATELIER_PASSWORD`. Photos and outputs stay on the Mac (git-ignored).
 * Deploy an update from a dev machine: `git push mac main` (the Mac checkout
-  updates in place), then restart the service:
-  `ssh bahadur@bahadurs-mac-mini 'pkill -f "PhotoManager/.venv/bin/python dashboard.py"'`
-  (launchd starts it again). If `requirements.txt` changed, run
-  `.venv/bin/pip install -r requirements.txt` on the Mac first.
+  updates in place), then restart:
+  `ssh bahadur@bahadurs-mac-mini "bash ~/PhotoManager/deploy/restart.sh"`.
+  If `requirements.txt` changed, run `.venv/bin/pip install -r requirements.txt`
+  on the Mac first.
+* Start at boot (one time, asks for the Mac password):
+  `ssh -t bahadur@bahadurs-mac-mini "bash ~/PhotoManager/deploy/install-service.sh"`
 * Logs: `~/Library/Logs/photomanager.log`.

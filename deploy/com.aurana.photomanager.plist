@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Runs the Atelier dashboard at boot on the Mac mini (127.0.0.1:8765).
-     Install:  sudo cp deploy/com.aurana.photomanager.plist /Library/LaunchDaemons/
-               sudo launchctl bootstrap system /Library/LaunchDaemons/com.aurana.photomanager.plist -->
+     Install with: bash deploy/install-service.sh -->
 <plist version="1.0"><dict>
     <key>Label</key><string>com.aurana.photomanager</string>
     <key>UserName</key><string>bahadur</string>
