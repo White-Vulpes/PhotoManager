@@ -253,7 +253,8 @@ html, body { overflow-x: clip; }
 .ledger li[data-k="failed"] .dot { background: var(--bad); }
 .ledger li.zero .dot { animation: none; background: var(--line-strong); }
 .ledger .foot { margin-top: auto; padding-top: 14px; display: flex; gap: 10px; flex-wrap: wrap; }
-.ledger .foot .btn { flex: 1; }
+.ledger .foot { flex-direction: column; }
+.ledger .foot .btn { width: 100%; }
 .ledger .meta { margin-top: 12px; font: 12px var(--mono); color: var(--faint); }
 
 /* ---------- live bench ---------- */
@@ -435,6 +436,20 @@ html, body { overflow-x: clip; }
 }
 .lb-actions { display: grid; gap: 10px; margin-top: auto; }
 .lb-actions .two { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.dl-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.switch { position: relative; display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; user-select: none; }
+.switch input { position: absolute; opacity: 0; pointer-events: none; }
+.switch .track {
+  width: 38px; height: 22px; border-radius: 999px; background: var(--sunken); border: 1px solid var(--line-strong);
+  position: relative; flex: none; transition: background .2s, border-color .2s;
+}
+.switch .track::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--muted); transition: transform .2s, background .2s;
+}
+.switch input:checked + .track { background: var(--gold-soft); border-color: var(--gold); }
+.switch input:checked + .track::after { transform: translateX(16px); background: var(--gold); }
+.switch input:focus-visible + .track { outline: 2px solid var(--gold); outline-offset: 2px; }
 .lb-note { margin: 0; font-size: 12.5px; color: var(--faint); }
 .lb-close, .lb-nav {
   position: fixed; z-index: 51; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
@@ -548,9 +563,13 @@ html, body { overflow-x: clip; }
         <li data-k="failed"><span class="dot"></span><span class="lbl">Need attention</span><b>0</b></li>
       </ul>
       <div class="foot">
-        <a class="btn" id="zip-btn" href="/api/download-all">
+        <a class="btn zip" id="zip-btn" href="/api/download-all">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v12m0 0-4.5-4.5M12 16l4.5-4.5M4 20h16"/></svg>
           Download all for Odoo
+        </a>
+        <a class="btn zip" id="zip-details-btn" href="/api/download-all?details=1" title="Each photo with its QR ID and tag weights on it">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 16.5h16M4 20h10M12 3v9m0 0-3.5-3.5M12 12l3.5-3.5"/></svg>
+          Download all with details
         </a>
       </div>
       <div class="meta" id="model-meta"></div>
@@ -634,10 +653,18 @@ html, body { overflow-x: clip; }
       <div class="row"><span>File</span><span class="mono" id="lb-file"></span></div>
     </div>
     <div class="lb-actions">
-      <a class="btn primary" id="lb-download" href="#">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v12m0 0-4.5-4.5M12 16l4.5-4.5M4 20h16"/></svg>
-        Download image
-      </a>
+      <label class="switch" for="lb-details-toggle">
+        <input type="checkbox" id="lb-details-toggle">
+        <span class="track" aria-hidden="true"></span>
+        <span>Show details on the photo</span>
+      </label>
+      <div class="dl-two">
+        <a class="btn primary" id="lb-download" href="#">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v12m0 0-4.5-4.5M12 16l4.5-4.5M4 20h16"/></svg>
+          Download
+        </a>
+        <a class="btn" id="lb-download-details" href="#" title="The photo with its QR ID and tag weights on it">With details</a>
+      </div>
       <label for="lb-style-sel" class="eyebrow" style="margin:6px 0 0">Regenerate in</label>
       <div class="two">
         <select id="lb-style-sel"></select>
@@ -1007,7 +1034,8 @@ html, body { overflow-x: clip; }
   function refreshLightbox() {
     const c = S.lbList[S.lbIndex];
     if (!c) { closeLb(); return; }
-    setImg($("#lb-after"), c.url);
+    const withDetails = $("#lb-details-toggle").checked;
+    setImg($("#lb-after"), withDetails && c.details_url ? c.details_url : c.url);
     $("#compare").classList.toggle("single", !c.before);
     if (c.before) setImg($("#lb-before"), c.before);
     $("#lb-after").alt = `Retouched photo of ${c.name}`;
@@ -1025,6 +1053,7 @@ html, body { overflow-x: clip; }
     $("#lb-style").textContent = c.style ? styleLabel(c.style) : "Not recorded";
     $("#lb-file").textContent = `${c.name}.jpg`;
     $("#lb-download").href = c.url.split("?")[0] + "?download=1";
+    $("#lb-download-details").href = (c.details_url || "").split("?")[0] + "?download=1";
     const busy = (S.st?.jobs || []).some(j => j.kind === "redo" && j.name === c.name && ["queued", "working"].includes(j.status));
     const redo = $("#lb-redo");
     redo.disabled = busy || !c.has_original;
@@ -1036,6 +1065,13 @@ html, body { overflow-x: clip; }
     if (lastFocus) lastFocus.focus({ preventScroll: true });
   }
   $("#lb-range").addEventListener("input", e => $("#compare").style.setProperty("--pos", e.target.value + "%"));
+  $("#lb-details-toggle").addEventListener("change", e => {
+    // show the full retouched photo (slider all the way) so the details are visible
+    if (e.target.checked) { $("#lb-range").value = 0; $("#compare").style.setProperty("--pos", "0%"); }
+    refreshLightbox();
+    try { localStorage.setItem("atelier-details", e.target.checked ? "1" : ""); } catch (err) {}
+  });
+  try { $("#lb-details-toggle").checked = localStorage.getItem("atelier-details") === "1"; } catch (e) {}
   $("#lb-close").addEventListener("click", closeLb);
   $("#lb-prev").addEventListener("click", () => openAt(S.lbIndex - 1));
   $("#lb-next").addEventListener("click", () => openAt(S.lbIndex + 1));
@@ -1059,9 +1095,10 @@ html, body { overflow-x: clip; }
     } catch (err) { toast(err.message, true); $("#lb-redo").disabled = false; }
   });
 
-  $("#zip-btn").addEventListener("click", e => {
-    if (!S.lib || !S.lib.collection.length) { e.preventDefault(); toast("There are no finished pieces to download yet."); }
-  });
+  document.querySelectorAll(".btn.zip").forEach(b => b.addEventListener("click", e => {
+    if (!S.lib || !S.lib.collection.length) { e.preventDefault(); toast("There are no finished pieces to download yet."); return; }
+    if (b.id === "zip-details-btn") toast("Preparing photos with details. The download starts in a moment.");
+  }));
 
   /* ---------- search ---------- */
   $("#search").addEventListener("input", e => { S.search = e.target.value; if (S.lib) renderLibrary(); });

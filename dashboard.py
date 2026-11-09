@@ -36,6 +36,7 @@ from flask import (Flask, abort, jsonify, redirect, request, send_file,
                    send_from_directory, session)
 from PIL import Image, ImageOps
 
+import details as det
 import jewel_photos as jp
 
 load_dotenv(jp.BASE_DIR / ".env")
@@ -47,6 +48,7 @@ WORKERS = 2                 # photos processed at the same time
 SCAN_INTERVAL_SEC = 2
 CACHE_DIR = jp.BASE_DIR / ".cache"
 THUMB_DIR = CACHE_DIR / "thumbs"
+DETAILS_DIR = CACHE_DIR / "details"
 SETTINGS_FILE = CACHE_DIR / "dashboard_settings.json"
 UI_FILE = jp.BASE_DIR / "dashboard" / "index.html"
 LOGIN_FILE = jp.BASE_DIR / "dashboard" / "login.html"
@@ -373,6 +375,29 @@ def counts() -> dict:
     }
 
 
+_details_lock = threading.Lock()
+
+
+def details_file(name: str) -> Path | None:
+    """The 'with details' version of output/<name>.jpg (ID + tag weights on the
+    photo), cached until the photo or its tag data changes."""
+    src = jp.OUTPUT_DIR / f"{name}.jpg"
+    if not name or "/" in name or "\\" in name or ".." in name or not src.is_file():
+        return None
+    meta, _ = log_meta()
+    full = meta.get(name, {}).get("full_qr")
+    tag = hashlib.sha1(f"{src.stat().st_mtime_ns}|{full}|{det.BRAND_TEXT}".encode()).hexdigest()[:10]
+    dest = DETAILS_DIR / f"{name}.{tag}.jpg"
+    with _details_lock:
+        if not dest.exists():
+            if DETAILS_DIR.exists():
+                for old in DETAILS_DIR.iterdir():
+                    if old.name.startswith(name + ".") and old != dest:
+                        old.unlink(missing_ok=True)
+            det.render_to(src, name, full, dest)
+    return dest
+
+
 def before_url(name: str) -> str | None:
     p = jp.PREPARED_DIR / f"{name}.jpg"
     if p.exists():
@@ -428,6 +453,7 @@ def api_library():
             "weights": _parse_qr(m.get("full_qr")),
             "style": m.get("style"),
             "has_original": jp.find_original(name) is not None,
+            "details_url": f"/files/details/{name}.jpg?v={int(mt)}",
         })
     collection.sort(key=lambda c: c["mtime"], reverse=True)
 
@@ -536,17 +562,34 @@ def api_retry():
 
 @app.get("/api/download-all")
 def api_download_all():
+    """ZIP of every finished photo, named by QR ID. ?details=1 puts the ID and
+    tag weights on each photo."""
+    with_details = request.args.get("details") == "1"
     buf = io.BytesIO()
     files = _scan(jp.OUTPUT_DIR)
     if not files:
         abort(404)
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:   # JPEGs don't compress further
         for e in files:
-            z.write(e.path, e.name)
+            path = details_file(os.path.splitext(e.name)[0]) if with_details else Path(e.path)
+            if path:
+                z.write(path, e.name)
     buf.seek(0)
     stamp = datetime.now().strftime("%Y-%m-%d")
+    kind = "with-details-" if with_details else ""
     return send_file(buf, mimetype="application/zip", as_attachment=True,
-                     download_name=f"jewellery-photos-{stamp}.zip")
+                     download_name=f"jewellery-photos-{kind}{stamp}.zip")
+
+
+@app.get("/files/details/<fname>")
+def files_details(fname):
+    name = fname[:-4] if fname.lower().endswith(".jpg") else fname
+    path = details_file(name)
+    if path is None:
+        abort(404)
+    return send_file(path, mimetype="image/jpeg", max_age=0,
+                     as_attachment=request.args.get("download") == "1",
+                     download_name=f"{name}.jpg")
 
 
 @app.get("/files/output/<path:sub>")
