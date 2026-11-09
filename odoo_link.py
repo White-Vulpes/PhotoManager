@@ -25,12 +25,12 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 # Tag text: "LRG-5261/GWT-3.840/NWT-3.140/SWT-0.200/CL-0.500/TUVVZP/92//USV"
 CATEGORY_BY_PREFIX = {"LRG": "Ladies Ring", "GRG": "Gents Ring"}   # existing Odoo categories
 PURITY_BY_TAG = {"92": 9166}                                      # 92 -> 22K
-LESS_TYPES = [("SWT", "Stone"), ("CL", "Cz")]                     # tag weight -> Odoo less type
+LESS_TYPES = [("SWT", "Stone"), ("SOL", "Solitaire"), ("CL", "Cz")]  # tag weight -> Odoo less type
 NET_TOLERANCE = 0.0015                                            # grams
 
 COLUMNS = ["Barcode", "Item Name", "Category", "Subcategory", "Brand Code", "Purity",
            "Pieces", "Gross Weight", "Less Type 1", "Less Weight 1", "Less Type 2",
-           "Less Weight 2", "Narration", "Status"]
+           "Less Weight 2", "Less Type 3", "Less Weight 3", "Narration", "Status"]
 
 
 # --- Database ----------------------------------------------------------------
@@ -139,7 +139,7 @@ def plan(items: list[dict]) -> dict:
                 "Narration": f"Supplier tag: {full}",
                 "Status": "Active",
             }
-            for n, (lt, v) in enumerate(less[:2], start=1):
+            for n, (lt, v) in enumerate(less[:3], start=1):
                 row[f"Less Type {n}"], row[f"Less Weight {n}"] = lt, _fmt(v)
             rows.append(row)
             entry.update(status="ready", reason="Will be imported", row=row)

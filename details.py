@@ -15,7 +15,7 @@ FONT_DIR = Path(__file__).resolve().parent / "fonts"
 # Settings
 BRAND_TEXT = "AURANA GOLD"     # small mark at the bottom right; "" to leave it out
 # Tag fields shown, in this order, with the labels printed on your tags
-FIELDS = [("GWT", "GWT"), ("NWT", "NWT"), ("SWT", "SWT"), ("CL", "CL"), ("DWT", "DWT")]
+FIELDS = [("GWT", "GWT"), ("NWT", "NWT"), ("SWT", "SWT"), ("SOL", "SOL"), ("CL", "CL"), ("DWT", "DWT")]
 IVORY = (246, 239, 226)
 GOLD = (222, 196, 140)
 JPEG_QUALITY = 94

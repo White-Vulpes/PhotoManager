@@ -320,7 +320,7 @@ def _parse_qr(full: str | None) -> dict:
     out = {}
     for seg in (full or "").split("/"):
         m = re.fullmatch(r"([A-Z]{2,4})-([\d.]+)", seg.strip())
-        if m and m.group(1) in ("GWT", "NWT", "SWT", "DWT", "CL"):
+        if m and m.group(1) in ("GWT", "NWT", "SWT", "SOL", "DWT", "CL"):
             out[m.group(1)] = m.group(2)
     return out
 

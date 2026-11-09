@@ -364,8 +364,8 @@ html, body { overflow-x: clip; }
 .manual summary { cursor: pointer; font-size: 13px; color: var(--muted); width: fit-content; }
 .manual summary:hover { color: var(--gold); }
 .manual.off summary { opacity: .5; pointer-events: none; }
-.wgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
-@media (max-width: 480px) { .wgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.wgrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+@media (max-width: 520px) { .wgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .wgrid label { display: grid; gap: 4px; font: 10.5px var(--mono); letter-spacing: .08em; color: var(--gold); }
 .wgrid input {
   height: 36px; min-width: 0; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line-strong);
@@ -460,6 +460,7 @@ html, body { overflow-x: clip; }
 .lb-panel h2 { margin: 0; font: 500 40px/1 var(--mono); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .lb-panel .when { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
 .weights { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.weights dd { font-size: 15px !important; }
 .weights div { padding: 12px 12px 10px; border-left: 1px solid var(--line); }
 .weights div:first-child { border-left: 0; }
 .weights dt { font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
@@ -1079,7 +1080,7 @@ html, body { overflow-x: clip; }
   }
 
   /* ---------- tag details form (scan / paste / type) ---------- */
-  const TAG_KEYS = ["GWT", "NWT", "SWT", "CL"];
+  const TAG_KEYS = ["GWT", "NWT", "SWT", "SOL", "CL"];
   /* supplier IDs (LRG-1807) are capitalised; Odoo barcodes (ufgiyL) are case-sensitive */
   const normId = t => { t = String(t || "").trim(); return /^[A-Za-z]{1,6}-\d+$/.test(t) ? t.toUpperCase() : t; };
   const qrToId = t => normId(String(t || "").split("/")[0]);
@@ -1087,7 +1088,7 @@ html, body { overflow-x: clip; }
     const w = {};
     String(text || "").split("/").forEach(seg => {
       const m = seg.trim().match(/^([A-Z]{2,4})-([\d.]+)$/);
-      if (m && ["GWT", "NWT", "SWT", "CL", "DWT"].includes(m[1])) w[m[1]] = m[2];
+      if (m && ["GWT", "NWT", "SWT", "SOL", "CL", "DWT"].includes(m[1])) w[m[1]] = m[2];
     });
     return w;
   }
@@ -1285,9 +1286,8 @@ html, body { overflow-x: clip; }
     $("#lb-id").textContent = c.name;
     $("#lb-when").textContent = "Saved " + fmtWhen(c.mtime);
     const w = c.weights || {};
-    const cells = [["GWT", "Gross wt"], ["NWT", "Net wt"], ["SWT", "Stone wt"]].filter(([k]) => w[k])
-      .map(([k, l]) => `<div><dt>${l}</dt><dd>${esc(w[k])}</dd></div>`);
-    if (w.CL && cells.length < 3) cells.push(`<div><dt>CL</dt><dd>${esc(w.CL)}</dd></div>`);
+    const cells = [["GWT", "Gross wt"], ["NWT", "Net wt"], ["SWT", "Stone wt"], ["SOL", "Solitaire"], ["CL", "CL"]]
+      .filter(([k]) => w[k]).map(([k, l]) => `<div><dt>${l}</dt><dd>${esc(w[k])}</dd></div>`);
     $("#lb-weights").innerHTML = cells.join("");
     $("#lb-weights").style.gridTemplateColumns = `repeat(${Math.max(cells.length, 1)}, minmax(0,1fr))`;
     $("#lb-weights-wrap").hidden = !cells.length;
@@ -1379,10 +1379,10 @@ html, body { overflow-x: clip; }
         `<div class="ocount"><b>${c.no_details}</b><span>need tag details</span></div>`;
       const order = { ready: 0, no_details: 1, in_odoo: 2 };
       const rows = [...d.report].sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name));
-      $("#odoo-list").innerHTML = `<thead><tr><th>QR ID</th><th>Status</th><th class="num">GWT</th><th class="num">NWT</th><th class="num hide-sm">SWT</th><th class="num hide-sm">CL</th></tr></thead><tbody>` +
+      $("#odoo-list").innerHTML = `<thead><tr><th>QR ID</th><th>Status</th><th class="num">GWT</th><th class="num">NWT</th><th class="num hide-sm">SWT</th><th class="num hide-sm">SOL</th><th class="num hide-sm">CL</th></tr></thead><tbody>` +
         rows.map(r => `<tr><td class="id">${esc(r.name)}${(r.warnings || []).map(w => `<span class="warn">${esc(w)}</span>`).join("")}</td>
           <td><span class="ostat ${r.status}">${OSTAT[r.status] || esc(r.reason)}</span></td>
-          ${["GWT", "NWT", "SWT", "CL"].map((k, i) => `<td class="num${i > 1 ? " hide-sm" : ""}">${esc((r.weights || {})[k] || "–")}</td>`).join("")}</tr>`).join("") +
+          ${["GWT", "NWT", "SWT", "SOL", "CL"].map((k, i) => `<td class="num${i > 1 ? " hide-sm" : ""}">${esc((r.weights || {})[k] || "–")}</td>`).join("")}</tr>`).join("") +
         `</tbody>`;
       if (!rows.length) $("#odoo-list").innerHTML = `<tbody><tr><td>No finished pieces yet.</td></tr></tbody>`;
       dl.querySelector("span").textContent = c.ready ? `Download CSV (${c.ready})` : "Download CSV";
