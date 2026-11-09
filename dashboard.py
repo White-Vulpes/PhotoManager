@@ -447,7 +447,7 @@ def api_state():
 def api_library():
     meta, fail = log_meta()
     out_files = _scan(jp.OUTPUT_DIR)
-    in_odoo = odoo_link.existing_barcodes([os.path.splitext(e.name)[0] for e in out_files])
+    odoo_photos = odoo_link.photo_status([os.path.splitext(e.name)[0] for e in out_files], jp.OUTPUT_DIR)
     collection = []
     for e in out_files:
         name = os.path.splitext(e.name)[0]
@@ -463,7 +463,8 @@ def api_library():
             "style": m.get("style"),
             "has_original": jp.find_original(name) is not None,
             "details_url": f"/files/details/{name}.jpg?v={int(mt)}",
-            "in_odoo": None if in_odoo is None else name in in_odoo,
+            "in_odoo": None if odoo_photos is None else odoo_photos.get(name) is not None,
+            "odoo_photo": (odoo_photos or {}).get(name),
         })
     collection.sort(key=lambda c: c["mtime"], reverse=True)
 

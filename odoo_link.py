@@ -60,6 +60,39 @@ def existing_barcodes(codes) -> set | None:
         return None
 
 
+def photo_status(names, folder: Path) -> dict | None:
+    """For pieces in Odoo: is PhotoManager's photo their Design Photo yet?
+    {name: "linked" | "pending" | None (not in Odoo)}; None if Odoo can't be reached."""
+    import hashlib
+    from datetime import datetime, timezone
+    names = [n for n in {str(n).strip() for n in names} if n]
+    if not _dsn():
+        return None
+    try:
+        with _connect() as conn, conn.cursor() as cur:
+            cur.execute("""
+                SELECT i.barcode, a.checksum, a.write_date
+                  FROM jewelry_barcode_item i
+             LEFT JOIN ir_attachment a ON a.res_model = 'jewelry.barcode.item'
+                   AND a.res_field = 'image_1920' AND a.res_id = i.id
+                 WHERE i.barcode = ANY(%s)""", (names,))
+            rows = cur.fetchall()
+    except Exception:
+        return None
+    out = {n: None for n in names}
+    for barcode, checksum, write_date in rows:
+        f = Path(folder) / f"{barcode}.jpg"
+        if not f.exists() or not checksum:
+            out[barcode] = "pending"
+            continue
+        mtime = datetime.fromtimestamp(f.stat().st_mtime, timezone.utc).replace(tzinfo=None)
+        if write_date and write_date >= mtime:
+            out[barcode] = "linked"
+        else:
+            out[barcode] = "linked" if hashlib.sha1(f.read_bytes()).hexdigest() == checksum else "pending"
+    return out
+
+
 def barcode_exists(code: str) -> bool | None:
     found = existing_barcodes([code])
     return None if found is None else code.strip() in found

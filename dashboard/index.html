@@ -415,6 +415,7 @@ html, body { overflow-x: clip; }
 .piece-id { font: 500 14.5px var(--mono); letter-spacing: .02em; }
 .piece-meta { font: 12px var(--mono); color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .piece-meta .style { font-family: var(--body); color: var(--faint); }
+.piece-meta .in-odoo.pending { color: var(--attn); border-color: color-mix(in srgb, var(--attn) 40%, transparent); }
 .piece-meta .in-odoo {
   font: 600 10.5px var(--body); letter-spacing: .06em; text-transform: uppercase; color: var(--ok);
   border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent); border-radius: 999px; padding: 0 7px;
@@ -741,6 +742,7 @@ html, body { overflow-x: clip; }
     <div>
       <div class="row"><span>Look</span><span id="lb-style"></span></div>
       <div class="row"><span>File</span><span class="mono" id="lb-file"></span></div>
+      <div class="row"><span>Odoo</span><span id="lb-odoo"></span></div>
     </div>
     <div class="lb-actions">
       <label class="switch" for="lb-details-toggle">
@@ -790,7 +792,8 @@ html, body { overflow-x: clip; }
     <div class="odoo-list-wrap"><table class="odoo-list" id="odoo-list"></table></div>
     <div class="modal-foot">
       <p class="odoo-how">In Odoo, open <b>Inventory &rsaquo; Import from Excel</b> and choose this CSV file.
-        Pieces already in Odoo are never in the file, and Odoo skips any it already has.</p>
+        Each new item gets its retouched photo as the Design Photo. Pieces already in Odoo are
+        never in the file, and Odoo skips any it already has.</p>
       <a class="btn primary" id="odoo-download" href="/api/odoo-export.csv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v12m0 0-4.5-4.5M12 16l4.5-4.5M4 20h16"/></svg><span>Download CSV</span></a>
     </div>
   </div>
@@ -1043,7 +1046,9 @@ html, body { overflow-x: clip; }
       el.querySelector(".piece-id").textContent = c.name;
       const w = c.weights || {};
       const meta = [w.GWT ? `GWT ${w.GWT}` : "", w.NWT ? `NWT ${w.NWT}` : ""].filter(Boolean).map(t => `<span>${esc(t)}</span>`);
-      if (c.in_odoo) meta.push(`<span class="in-odoo">In Odoo</span>`);
+      if (c.in_odoo) meta.push(c.odoo_photo === "linked"
+        ? `<span class="in-odoo" title="In Odoo, with this photo as its Design Photo">In Odoo · photo</span>`
+        : `<span class="in-odoo pending" title="In Odoo; this photo isn't its Design Photo yet">In Odoo · no photo</span>`);
       if (c.style) meta.push(`<span class="style">${esc(styleLabel(c.style))}</span>`);
       const mh = meta.join("") || `<span class="style">${esc(fmtWhen(c.mtime))}</span>`;
       const m = el.querySelector(".piece-meta");
@@ -1310,6 +1315,9 @@ html, body { overflow-x: clip; }
     $("#lb-raw").textContent = c.full_qr || "";
     $("#lb-style").textContent = c.style ? styleLabel(c.style) : "Not recorded";
     $("#lb-file").textContent = `${c.name}.jpg`;
+    $("#lb-odoo").textContent = c.in_odoo == null ? "Not checked"
+      : !c.in_odoo ? "Not in Odoo yet (use Export to Odoo)"
+      : c.odoo_photo === "linked" ? "In Odoo, photo linked" : "In Odoo, photo not linked yet";
     $("#lb-download").href = c.url.split("?")[0] + "?download=1";
     $("#lb-download-details").href = (c.details_url || "").split("?")[0] + "?download=1";
     const busy = (S.st?.jobs || []).some(j => j.kind === "redo" && j.name === c.name && ["queued", "working"].includes(j.status));
