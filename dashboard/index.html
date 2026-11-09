@@ -333,7 +333,7 @@ html, body { overflow-x: clip; }
 .field input {
   flex: 1; min-width: 0; height: 40px; padding: 0 14px; border-radius: 999px;
   border: 1px solid var(--line-strong); background: var(--raised);
-  font-family: var(--mono); font-size: 14px; letter-spacing: .03em; text-transform: uppercase;
+  font-family: var(--mono); font-size: 14px; letter-spacing: .03em;
 }
 .field input::placeholder { color: var(--faint); text-transform: none; letter-spacing: 0; }
 .field input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
@@ -415,6 +415,10 @@ html, body { overflow-x: clip; }
 .piece-id { font: 500 14.5px var(--mono); letter-spacing: .02em; }
 .piece-meta { font: 12px var(--mono); color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .piece-meta .style { font-family: var(--body); color: var(--faint); }
+.piece-meta .in-odoo {
+  font: 600 10.5px var(--body); letter-spacing: .06em; text-transform: uppercase; color: var(--ok);
+  border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent); border-radius: 999px; padding: 0 7px;
+}
 
 /* ---------- lightbox ---------- */
 .lb {
@@ -499,6 +503,48 @@ html, body { overflow-x: clip; }
   .lb-nav.next { right: max(28px, calc(env(safe-area-inset-right, 0px) + 12px)); }
   .lb-nav { top: 30%; }
 }
+
+/* ---------- Odoo export modal ---------- */
+.modal {
+  position: fixed; inset: 0; z-index: 55; background: var(--scrim); display: grid; place-items: center;
+  padding: max(20px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  animation: fade .2s ease-out;
+}
+.modal-card {
+  width: min(860px, 100%); max-height: 100%; display: flex; flex-direction: column; gap: 16px;
+  background: var(--surface); color: var(--fg); border-radius: 20px; border: 1px solid var(--line);
+  box-shadow: var(--shadow); padding: 26px;
+}
+.modal-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+.modal-head h2 { margin: 0; font: 500 30px/1.1 var(--display); }
+.modal-head h2 em { font-style: italic; color: var(--gold); }
+.modal-head .eyebrow { margin-bottom: 4px; }
+.odoo-conn { margin: 0; font-size: 13.5px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.odoo-conn.ok::before, .odoo-conn.bad::before { content: ""; width: 7px; height: 7px; border-radius: 50%; }
+.odoo-conn.ok::before { background: var(--ok); }
+.odoo-conn.bad { color: var(--bad); }
+.odoo-conn.bad::before { background: var(--bad); }
+.odoo-counts { display: flex; flex-wrap: wrap; gap: 10px; }
+.ocount { display: flex; align-items: baseline; gap: 8px; padding: 10px 14px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line); }
+.ocount b { font: 500 26px/1 var(--display); font-variant-numeric: lining-nums tabular-nums; }
+.ocount span { font-size: 13px; color: var(--muted); }
+.ocount.ready { border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); background: var(--gold-soft); }
+.odoo-list-wrap { overflow: auto; min-height: 0; border: 1px solid var(--line); border-radius: 12px; }
+.odoo-list { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.odoo-list th { position: sticky; top: 0; background: var(--raised); text-align: left; font: 500 10.5px var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); padding: 10px 12px; }
+.odoo-list td { padding: 10px 12px; border-top: 1px solid var(--line); vertical-align: top; }
+.odoo-list td.id { font: 500 13.5px var(--mono); white-space: nowrap; }
+.odoo-list td.num { font: 13px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.odoo-list th.num { text-align: right; }
+.odoo-list .warn { display: block; margin-top: 4px; font-size: 12.5px; color: var(--attn); }
+.ostat { font: 600 11px var(--body); letter-spacing: .03em; padding: 2px 8px; border-radius: 999px; white-space: nowrap; border: 1px solid var(--line); color: var(--muted); }
+.ostat.ready { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, transparent); background: var(--gold-soft); }
+.ostat.in_odoo { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.ostat.no_details { color: var(--attn); border-color: color-mix(in srgb, var(--attn) 40%, transparent); }
+.modal-foot { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.odoo-how { margin: 0; font-size: 13px; color: var(--muted); max-width: 60ch; }
+.btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+@media (max-width: 640px) { .odoo-list .hide-sm { display: none; } .modal-card { padding: 18px; } }
 
 /* ---------- toast ---------- */
 .toasts {
@@ -600,6 +646,10 @@ html, body { overflow-x: clip; }
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v12m0 0-4.5-4.5M12 16l4.5-4.5M4 20h16"/></svg>
           Download all for Odoo
         </a>
+        <button class="btn" type="button" id="odoo-btn" title="CSV of pieces that aren't in Odoo yet, with their weights">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7M17 14l3 3-3 3M14 17h6"/></svg>
+          Export to Odoo
+        </button>
         <a class="btn zip" id="zip-details-btn" href="/api/download-all?details=1" title="Each photo with its QR ID and tag weights on it">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 16.5h16M4 20h10M12 3v9m0 0-3.5-3.5M12 12l3.5-3.5"/></svg>
           Download all with details
@@ -721,6 +771,28 @@ html, body { overflow-x: clip; }
   <button class="lb-nav next" type="button" id="lb-next" aria-label="Next piece">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m9 5 7 7-7 7"/></svg>
   </button>
+</div>
+
+<div class="modal" id="odoo-modal" hidden role="dialog" aria-modal="true" aria-labelledby="odoo-h">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <p class="eyebrow">Odoo import</p>
+        <h2 id="odoo-h">Export to <em>Odoo</em></h2>
+      </div>
+      <button class="icon-btn" type="button" id="odoo-close" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <p class="odoo-conn" id="odoo-conn">Checking Odoo&hellip;</p>
+    <div class="odoo-counts" id="odoo-counts"></div>
+    <div class="odoo-list-wrap"><table class="odoo-list" id="odoo-list"></table></div>
+    <div class="modal-foot">
+      <p class="odoo-how">In Odoo, open <b>Inventory &rsaquo; Import from Excel</b> and choose this CSV file.
+        Pieces already in Odoo are never in the file, and Odoo skips any it already has.</p>
+      <a class="btn primary" id="odoo-download" href="/api/odoo-export.csv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v12m0 0-4.5-4.5M12 16l4.5-4.5M4 20h16"/></svg><span>Download CSV</span></a>
+    </div>
+  </div>
 </div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
@@ -970,6 +1042,7 @@ html, body { overflow-x: clip; }
       el.querySelector(".piece-id").textContent = c.name;
       const w = c.weights || {};
       const meta = [w.GWT ? `GWT ${w.GWT}` : "", w.NWT ? `NWT ${w.NWT}` : ""].filter(Boolean).map(t => `<span>${esc(t)}</span>`);
+      if (c.in_odoo) meta.push(`<span class="in-odoo">In Odoo</span>`);
       if (c.style) meta.push(`<span class="style">${esc(styleLabel(c.style))}</span>`);
       const mh = meta.join("") || `<span class="style">${esc(fmtWhen(c.mtime))}</span>`;
       const m = el.querySelector(".piece-meta");
@@ -1007,7 +1080,9 @@ html, body { overflow-x: clip; }
 
   /* ---------- tag details form (scan / paste / type) ---------- */
   const TAG_KEYS = ["GWT", "NWT", "SWT", "CL"];
-  const qrToId = t => String(t || "").split("/")[0].trim().toUpperCase();
+  /* supplier IDs (LRG-1807) are capitalised; Odoo barcodes (ufgiyL) are case-sensitive */
+  const normId = t => { t = String(t || "").trim(); return /^[A-Za-z]{1,6}-\d+$/.test(t) ? t.toUpperCase() : t; };
+  const qrToId = t => normId(String(t || "").split("/")[0]);
   function parseTag(text) {
     const w = {};
     String(text || "").split("/").forEach(seg => {
@@ -1065,7 +1140,7 @@ html, body { overflow-x: clip; }
     function applyTag(full, how) {
       const id = qrToId(full);
       if (!id) return false;
-      if (fixed && id !== opts.fixedId.toUpperCase()) {
+      if (fixed && id !== normId(opts.fixedId)) {
         setHint(`That tag is for ${id}, not ${opts.fixedId}.`, "err");
         return false;
       }
@@ -1084,7 +1159,7 @@ html, body { overflow-x: clip; }
     idIn.addEventListener("input", () => {
       const v = idIn.value;
       if (v.includes("/")) { applyTag(v, "pasted"); return; }
-      if (tag && !fixed && v.trim().toUpperCase() !== tag.id) {
+      if (tag && !fixed && normId(v) !== tag.id) {
         tag = null; renderChips();
         setHint("Tag details cleared because the ID changed.", "warn");
       }
@@ -1117,7 +1192,7 @@ html, body { overflow-x: clip; }
 
     async function save(overwrite) {
       setHint("");
-      const qrId = fixed ? opts.fixedId : idIn.value.trim().toUpperCase();
+      const qrId = fixed ? opts.fixedId : normId(idIn.value);
       if (!qrId) { setHint("Type the ID printed on the tag, or scan the tag.", "err"); idIn.focus(); return; }
       const w = manualWeights();
       const bad = Object.entries(w).find(([, v]) => !/^\d+(\.\d+)?$/.test(v));
@@ -1282,6 +1357,44 @@ html, body { overflow-x: clip; }
     if (!S.lib || !S.lib.collection.length) { e.preventDefault(); toast("There are no finished pieces to download yet."); return; }
     if (b.id === "zip-details-btn") toast("Preparing photos with details. The download starts in a moment.");
   }));
+
+  /* ---------- Odoo export ---------- */
+  const OSTAT = { ready: "Will be imported", in_odoo: "Already in Odoo", no_details: "Needs tag details" };
+  async function openOdoo() {
+    const m = $("#odoo-modal");
+    m.hidden = false; document.body.style.overflow = "hidden";
+    $("#odoo-close").focus();
+    const conn = $("#odoo-conn"), dl = $("#odoo-download");
+    conn.className = "odoo-conn"; conn.textContent = "Checking which pieces are already in Odoo…";
+    $("#odoo-counts").innerHTML = ""; $("#odoo-list").innerHTML = "";
+    dl.setAttribute("aria-disabled", "true");
+    try {
+      const d = await api("/api/odoo-export");
+      if (d.odoo.ok) { conn.className = "odoo-conn ok"; conn.textContent = `Connected to Odoo · ${d.odoo.items} items in the inventory`; }
+      else { conn.className = "odoo-conn bad"; conn.textContent = d.odoo.error || "Odoo can't be reached."; }
+      const c = d.counts;
+      $("#odoo-counts").innerHTML =
+        `<div class="ocount ready"><b>${c.ready}</b><span>ready to import</span></div>` +
+        `<div class="ocount"><b>${c.in_odoo}</b><span>already in Odoo</span></div>` +
+        `<div class="ocount"><b>${c.no_details}</b><span>need tag details</span></div>`;
+      const order = { ready: 0, no_details: 1, in_odoo: 2 };
+      const rows = [...d.report].sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name));
+      $("#odoo-list").innerHTML = `<thead><tr><th>QR ID</th><th>Status</th><th class="num">GWT</th><th class="num">NWT</th><th class="num hide-sm">SWT</th><th class="num hide-sm">CL</th></tr></thead><tbody>` +
+        rows.map(r => `<tr><td class="id">${esc(r.name)}${(r.warnings || []).map(w => `<span class="warn">${esc(w)}</span>`).join("")}</td>
+          <td><span class="ostat ${r.status}">${OSTAT[r.status] || esc(r.reason)}</span></td>
+          ${["GWT", "NWT", "SWT", "CL"].map((k, i) => `<td class="num${i > 1 ? " hide-sm" : ""}">${esc((r.weights || {})[k] || "–")}</td>`).join("")}</tr>`).join("") +
+        `</tbody>`;
+      if (!rows.length) $("#odoo-list").innerHTML = `<tbody><tr><td>No finished pieces yet.</td></tr></tbody>`;
+      dl.querySelector("span").textContent = c.ready ? `Download CSV (${c.ready})` : "Download CSV";
+      if (d.odoo.ok && c.ready) dl.removeAttribute("aria-disabled");
+    } catch (err) { conn.className = "odoo-conn bad"; conn.textContent = err.message; }
+  }
+  function closeOdoo() { $("#odoo-modal").hidden = true; document.body.style.overflow = ""; $("#odoo-btn").focus({ preventScroll: true }); }
+  $("#odoo-btn").addEventListener("click", openOdoo);
+  $("#odoo-close").addEventListener("click", closeOdoo);
+  $("#odoo-modal").addEventListener("click", e => { if (e.target === e.currentTarget) closeOdoo(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#odoo-modal").hidden) closeOdoo(); });
+  $("#odoo-download").addEventListener("click", () => toast("CSV downloaded. Import it in Odoo under Inventory › Import from Excel."));
 
   /* ---------- search ---------- */
   $("#search").addEventListener("input", e => { S.search = e.target.value; if (S.lib) renderLibrary(); });

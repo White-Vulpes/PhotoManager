@@ -6,3 +6,4 @@ zxing-cpp
 flask
 waitress
 pillow-heif
+psycopg2-binary

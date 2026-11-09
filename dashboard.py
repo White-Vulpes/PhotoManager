@@ -44,6 +44,7 @@ except ImportError:
 
 import details as det
 import jewel_photos as jp
+import odoo_link
 
 load_dotenv(jp.BASE_DIR / ".env")
 HOST = os.environ.get("ATELIER_HOST", "127.0.0.1")
@@ -445,8 +446,10 @@ def api_state():
 @app.get("/api/library")
 def api_library():
     meta, fail = log_meta()
+    out_files = _scan(jp.OUTPUT_DIR)
+    in_odoo = odoo_link.existing_barcodes([os.path.splitext(e.name)[0] for e in out_files])
     collection = []
-    for e in _scan(jp.OUTPUT_DIR):
+    for e in out_files:
         name = os.path.splitext(e.name)[0]
         m = meta.get(name, {})
         mt = e.stat().st_mtime
@@ -460,6 +463,7 @@ def api_library():
             "style": m.get("style"),
             "has_original": jp.find_original(name) is not None,
             "details_url": f"/files/details/{name}.jpg?v={int(mt)}",
+            "in_odoo": None if in_odoo is None else name in in_odoo,
         })
     collection.sort(key=lambda c: c["mtime"], reverse=True)
 
@@ -586,7 +590,10 @@ def api_assign():
     except (FileNotFoundError, ValueError) as e:
         return jsonify(error=str(e)), 400
     warn = None
-    if jp.QR_ID_PATTERN and not re.match(jp.QR_ID_PATTERN, qr_id):
+    if jp.is_odoo_tag(qr_id):
+        if odoo_link.barcode_exists(qr_id) is False:
+            warn = f"Saved, but Odoo has no item with barcode {qr_id}. Check the tag."
+    elif jp.QR_ID_PATTERN and not re.match(jp.QR_ID_PATTERN, qr_id):
         warn = f"Saved, but {qr_id} doesn't look like your usual tag format."
     return jsonify(name=name, warning=warn)
 
@@ -620,6 +627,37 @@ def api_download_all():
     kind = "with-details-" if with_details else ""
     return send_file(buf, mimetype="application/zip", as_attachment=True,
                      download_name=f"jewellery-photos-{kind}{stamp}.zip")
+
+
+def _collection_items() -> list[dict]:
+    meta, _ = log_meta()
+    return [{"name": os.path.splitext(e.name)[0],
+             "full_qr": meta.get(os.path.splitext(e.name)[0], {}).get("full_qr")}
+            for e in _scan(jp.OUTPUT_DIR)]
+
+
+@app.get("/api/odoo-export")
+def api_odoo_export():
+    """What an Odoo import would contain right now, and why other pieces are left out."""
+    p = odoo_link.plan(_collection_items())
+    report = [{k: v for k, v in e.items() if k != "row"} for e in p["report"]]
+    return jsonify(odoo=p["odoo"], counts=p["counts"], report=report)
+
+
+@app.get("/api/odoo-export.csv")
+def api_odoo_export_csv():
+    """CSV for Odoo > Inventory > Import from Excel: only pieces not in Odoo yet."""
+    p = odoo_link.plan(_collection_items())
+    if not p["odoo"]["ok"]:
+        return jsonify(error=p["odoo"].get("error") or "Odoo can't be reached, so pieces "
+                       "already in Odoo can't be left out. Try again in a minute."), 503
+    if not p["rows"]:
+        return jsonify(error="Nothing new to import: every piece with tag details is already in Odoo."), 404
+    jp.log({"source": "odoo-export", "qr_id": "", "status": "odoo_export", "output": "",
+            "note": "exported: " + ", ".join(r["Barcode"] for r in p["rows"])})
+    stamp = datetime.now().strftime("%Y-%m-%d-%H%M")
+    return send_file(io.BytesIO(odoo_link.to_csv(p["rows"])), mimetype="text/csv",
+                     as_attachment=True, download_name=f"odoo-import-{stamp}.csv")
 
 
 @app.get("/files/details/<fname>")

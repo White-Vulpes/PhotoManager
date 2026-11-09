@@ -129,7 +129,10 @@ IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp"}
 USE_FIRST_PART = True
 # A read only counts if the ID looks like this (guards against misreads).
 # Set to None to accept anything.
-QR_ID_PATTERN = r"^[A-Za-z]{1,6}-\d+$"
+QR_ID_PATTERN = r"^[A-Za-z]{1,6}-\d+$"          # supplier tags: LRG-1807/GWT-.../USV
+# Tags printed by Odoo carry only the item's 6-character barcode (e.g. "ufgiyL").
+# Those are accepted too, and checked against Odoo when it can be reached.
+ODOO_BARCODE_PATTERN = r"^[A-Za-z0-9]{6}$"
 QR_TIME_LIMIT_SEC = 60    # give up on a photo after this long
 
 # ----------------------------------------------------------------------------
@@ -154,9 +157,24 @@ def qr_to_id(text: str) -> str:
     return text.split("/")[0].strip() if USE_FIRST_PART else text
 
 
+def is_odoo_tag(text: str) -> bool:
+    return bool(re.match(ODOO_BARCODE_PATTERN, (text or "").strip())) and "/" not in text
+
+
 def _valid(text: str) -> bool:
     qid = qr_to_id(text)
-    return bool(qid) and (QR_ID_PATTERN is None or re.match(QR_ID_PATTERN, qid) is not None)
+    if not qid:
+        return False
+    if QR_ID_PATTERN is None or re.match(QR_ID_PATTERN, qid):
+        return True
+    if is_odoo_tag(text):
+        try:
+            import odoo_link
+            exists = odoo_link.barcode_exists(qid)
+        except Exception:
+            exists = None
+        return exists is not False        # unknown to Odoo -> treat as a misread
+    return False
 
 
 def _decode(gray: np.ndarray) -> str | None:
