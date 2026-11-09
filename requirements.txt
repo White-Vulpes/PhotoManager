@@ -1,0 +1,7 @@
+google-genai>=3.0
+opencv-contrib-python
+pillow
+python-dotenv
+zxing-cpp
+flask
+waitress

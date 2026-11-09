@@ -1,0 +1,18 @@
+# secrets
+.env
+
+# photos and generated data (stay on the machine, never in git)
+input/
+output/
+prepared/
+.cache/
+log.csv
+
+# python / tooling
+__pycache__/
+*.pyc
+.venv/
+venv/
+.claude/
+.DS_Store
+Thumbs.db

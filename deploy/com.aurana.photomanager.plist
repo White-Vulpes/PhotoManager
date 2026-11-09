@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Runs the Atelier dashboard at boot on the Mac mini (127.0.0.1:8765).
+     Install:  sudo cp deploy/com.aurana.photomanager.plist /Library/LaunchDaemons/
+               sudo launchctl bootstrap system /Library/LaunchDaemons/com.aurana.photomanager.plist -->
+<plist version="1.0"><dict>
+    <key>Label</key><string>com.aurana.photomanager</string>
+    <key>UserName</key><string>bahadur</string>
+    <key>WorkingDirectory</key><string>/Users/bahadur/PhotoManager</string>
+    <key>ProgramArguments</key><array>
+        <string>/Users/bahadur/PhotoManager/.venv/bin/python</string>
+        <string>dashboard.py</string>
+    </array>
+    <key>EnvironmentVariables</key><dict>
+        <key>HOME</key><string>/Users/bahadur</string>
+        <key>ATELIER_PRODUCTION</key><string>1</string>
+        <key>ATELIER_NO_BROWSER</key><string>1</string>
+        <key>PYTHONUNBUFFERED</key><string>1</string>
+    </dict>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>StandardOutPath</key><string>/Users/bahadur/Library/Logs/photomanager.log</string>
+    <key>StandardErrorPath</key><string>/Users/bahadur/Library/Logs/photomanager.log</string>
+</dict></plist>

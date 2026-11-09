@@ -1,0 +1,607 @@
+"""
+Atelier - dashboard for the jewellery photo pipeline.
+
+    python dashboard.py
+
+Opens http://127.0.0.1:8765 in your browser. Upload photos there (or copy them
+into input/ as before); each one is read for its QR tag, framed, retouched by
+Nano Banana 2.1 and saved to output/<QR_ID>.jpg, with live progress.
+
+Settings come from .env:
+    ATELIER_PASSWORD=...     require this password to sign in (always set it on a server)
+    ATELIER_PRODUCTION=1     run the production web server (waitress), secure cookies
+    ATELIER_HOST / ATELIER_PORT   where to listen (default 127.0.0.1:8765)
+"""
+
+import csv
+import hashlib
+import hmac
+import io
+import json
+import os
+import re
+import secrets
+import threading
+import time
+import uuid
+import webbrowser
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+from pathlib import Path
+from urllib.parse import urlparse
+
+from dotenv import load_dotenv
+from flask import (Flask, abort, jsonify, redirect, request, send_file,
+                   send_from_directory, session)
+from PIL import Image, ImageOps
+
+import jewel_photos as jp
+
+load_dotenv(jp.BASE_DIR / ".env")
+HOST = os.environ.get("ATELIER_HOST", "127.0.0.1")
+PORT = int(os.environ.get("ATELIER_PORT", "8765"))
+PRODUCTION = os.environ.get("ATELIER_PRODUCTION") == "1"
+PASSWORD = os.environ.get("ATELIER_PASSWORD", "")
+WORKERS = 2                 # photos processed at the same time
+SCAN_INTERVAL_SEC = 2
+CACHE_DIR = jp.BASE_DIR / ".cache"
+THUMB_DIR = CACHE_DIR / "thumbs"
+SETTINGS_FILE = CACHE_DIR / "dashboard_settings.json"
+UI_FILE = jp.BASE_DIR / "dashboard" / "index.html"
+LOGIN_FILE = jp.BASE_DIR / "dashboard" / "login.html"
+
+# How each style is shown in the dashboard (label + a swatch that hints at the scene)
+STYLE_META = {
+    "ivory_marble": ("Ivory marble", "linear-gradient(135deg,#f7f3ec 0%,#efe4d6 55%,#e9d3cf 100%)"),
+    "dark_velvet": ("Midnight velvet", "linear-gradient(135deg,#1d2440 0%,#121628 60%,#3a3020 100%)"),
+    "silk_blush": ("Blush silk", "linear-gradient(135deg,#f6e3e3 0%,#ecc9cb 50%,#f8efe9 100%)"),
+    "white_studio": ("White studio", "linear-gradient(135deg,#ffffff 0%,#f3f3f3 70%,#e4e4e4 100%)"),
+}
+
+app = Flask(__name__, static_folder=None)
+lock = threading.RLock()
+
+
+# ----------------------------------------------------------------------------
+# Sign-in
+# ----------------------------------------------------------------------------
+def _secret_key() -> str:
+    if os.environ.get("ATELIER_SECRET"):
+        return os.environ["ATELIER_SECRET"]
+    f = CACHE_DIR / "secret_key"
+    try:
+        return f.read_text().strip()
+    except FileNotFoundError:
+        CACHE_DIR.mkdir(exist_ok=True)
+        key = secrets.token_hex(32)
+        f.write_text(key)
+        return key
+
+
+app.config.update(
+    SECRET_KEY=_secret_key(),
+    SESSION_COOKIE_NAME="atelier_session",
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=PRODUCTION,          # https only on the server
+    PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+    MAX_CONTENT_LENGTH=200 * 1024 * 1024,
+)
+_failed_logins: dict[str, list[float]] = {}
+LOGIN_WINDOW_SEC, LOGIN_MAX_FAILS = 15 * 60, 8
+PUBLIC_ENDPOINTS = {"login_page", "login_submit", "logout"}
+
+
+def _auth_token() -> str:
+    # changes whenever the password changes, which signs everyone out
+    return hashlib.sha256(f"atelier:{PASSWORD}".encode()).hexdigest()[:40]
+
+
+def _client_ip() -> str:
+    # Caddy sets X-Real-IP to the visitor's address (from Cloudflare)
+    return request.headers.get("X-Real-IP") or request.remote_addr or "?"
+
+
+def _same_origin() -> bool:
+    origin = request.headers.get("Origin")
+    if not origin:
+        return True
+    host = (request.headers.get("X-Forwarded-Host") or request.host or "").split(":")[0]
+    return (urlparse(origin).hostname or "") == host
+
+
+@app.before_request
+def guard():
+    if request.method == "POST" and not _same_origin():
+        return jsonify(error="Blocked a request from another website."), 403
+    if not PASSWORD or request.endpoint in PUBLIC_ENDPOINTS:
+        return None
+    if hmac.compare_digest(session.get("auth", ""), _auth_token()):
+        return None
+    if request.path.startswith("/api/"):
+        return jsonify(error="Please sign in again.", login=True), 401
+    return redirect("/login")
+
+
+@app.after_request
+def no_store(resp):
+    if request.path.startswith("/api/") or request.path in ("/", "/login"):
+        resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/login")
+def login_page():
+    if not PASSWORD or hmac.compare_digest(session.get("auth", ""), _auth_token()):
+        return redirect("/")
+    return send_file(LOGIN_FILE, max_age=0)
+
+
+@app.post("/login")
+def login_submit():
+    ip, now_ = _client_ip(), time.time()
+    fails = [t for t in _failed_logins.get(ip, []) if now_ - t < LOGIN_WINDOW_SEC]
+    if len(fails) >= LOGIN_MAX_FAILS:
+        _failed_logins[ip] = fails
+        return redirect("/login?locked=1")
+    if PASSWORD and hmac.compare_digest(request.form.get("password", "").encode(), PASSWORD.encode()):
+        _failed_logins.pop(ip, None)
+        session.clear()
+        session.permanent = True
+        session["auth"] = _auth_token()
+        return redirect("/")
+    fails.append(now_)
+    _failed_logins[ip] = fails
+    time.sleep(0.6)                                    # slow down guessing
+    return redirect("/login?error=1")
+
+
+@app.get("/logout")
+def logout():
+    session.clear()
+    return redirect("/login")
+jobs: dict[str, dict] = {}          # job id -> job
+by_file: dict[str, str] = {}        # input file name (lower) -> job id while it waits / runs
+seen_sizes: dict[str, int] = {}     # input file name -> size at last scan (copy-in-progress check)
+pool = ThreadPoolExecutor(max_workers=WORKERS)
+client = None
+client_error = None
+
+
+# ----------------------------------------------------------------------------
+# Settings
+# ----------------------------------------------------------------------------
+def load_settings():
+    try:
+        s = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        if s.get("style") in jp.STYLES:
+            jp.STYLE = s["style"]
+    except Exception:
+        pass
+
+
+def save_settings():
+    CACHE_DIR.mkdir(exist_ok=True)
+    SETTINGS_FILE.write_text(json.dumps({"style": jp.STYLE}), encoding="utf-8")
+
+
+# ----------------------------------------------------------------------------
+# Jobs
+# ----------------------------------------------------------------------------
+def make_thumb(src: Path, key: str) -> str | None:
+    try:
+        THUMB_DIR.mkdir(parents=True, exist_ok=True)
+        with Image.open(src) as im:
+            im.draft("RGB", (640, 640))          # fast JPEG downscale
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            im.thumbnail((480, 480))
+            im.save(THUMB_DIR / f"{key}.jpg", "JPEG", quality=85)
+        return f"/thumb/{key}.jpg"
+    except Exception:
+        return None
+
+
+def new_job(kind: str, **fields) -> dict:
+    jid = uuid.uuid4().hex[:10]
+    job = {
+        "id": jid, "kind": kind, "file": None, "name": "", "qr_id": None, "full_qr": None,
+        "status": "queued", "stage": "queued", "error": None, "output": None,
+        "created": time.time(), "started": None, "finished": None, "thumb": None,
+        "style": jp.STYLE, "submitted": False,
+    }
+    job.update(fields)
+    jobs[jid] = job
+    return job
+
+
+def make_hook(job: dict):
+    def hook(stage: str, **info):
+        with lock:
+            job["stage"] = stage
+            if stage == "qr":
+                job["qr_id"] = info.get("qr_id")
+                job["full_qr"] = info.get("full_qr")
+            elif stage == "retouching":
+                name = info.get("name")
+                if name and (jp.PREPARED_DIR / f"{name}.jpg").exists():
+                    job["thumb"] = f"/files/prepared/{name}.jpg?v={int(time.time())}"
+    return hook
+
+
+def run_job(job: dict):
+    with lock:
+        job["status"] = "working"
+        job["started"] = time.time()
+        job["stage"] = "reading_qr" if job["kind"] == "new" else "framing"
+    try:
+        if job["kind"] == "new":
+            res = jp.process(jp.INPUT_DIR / job["file"], client, False, make_hook(job))
+        else:
+            res = jp.redo_one(Path(job["src"]), client, job.get("style"), make_hook(job))
+    except Exception as e:                                  # never leave a file stuck
+        res = {"status": "failed", "error": str(e)}
+        stuck = jp.INPUT_DIR / (job.get("file") or "")
+        if job["kind"] == "new" and stuck.is_file():
+            try:
+                jp.move(stuck, jp.INPUT_DIR / "failed")
+            except Exception:
+                pass
+    with lock:
+        job["status"] = res.get("status", "failed")
+        job["stage"] = job["status"]
+        job["error"] = res.get("error")
+        job["finished"] = time.time()
+        job["name"] = res.get("name") or job["name"]
+        job["qr_id"] = res.get("qr_id") or job["qr_id"]
+        if res.get("output"):
+            job["output"] = res["output"]
+            if job["status"] in ("done", "no_qr"):
+                job["thumb"] = f"/files/output/{res['output']}?v={int(time.time())}"
+        if job.get("file"):
+            by_file.pop(job["file"].lower(), None)
+
+
+def scanner():
+    """Picks up every photo in input/ - uploaded here or copied in by hand."""
+    global client, client_error
+    while True:
+        try:
+            if client is None:
+                try:
+                    client = jp.make_client()
+                    client_error = None
+                except RuntimeError as e:
+                    client_error = str(e)
+            current = set()
+            for p in jp.pending_files():
+                key = p.name.lower()
+                current.add(key)
+                with lock:
+                    job = jobs.get(by_file.get(key, ""))
+                    if job and job["submitted"]:
+                        continue
+                size = p.stat().st_size
+                stable = size > 0 and seen_sizes.get(key) == size
+                seen_sizes[key] = size
+                with lock:
+                    if job is None:
+                        job = new_job("new", file=p.name, name=p.stem)
+                        by_file[key] = job["id"]
+                        job["thumb"] = make_thumb(p, job["id"])
+                    if client is None or not stable:
+                        continue
+                    job["submitted"] = True
+                pool.submit(run_job, job)
+            for k in list(seen_sizes):
+                if k not in current:
+                    seen_sizes.pop(k, None)
+        except Exception as e:
+            print("scanner:", e)
+        time.sleep(SCAN_INTERVAL_SEC)
+
+
+# ----------------------------------------------------------------------------
+# Library (what is on disk)
+# ----------------------------------------------------------------------------
+_log_cache = {"mtime": None, "meta": {}, "fail": {}}
+
+
+def _parse_qr(full: str | None) -> dict:
+    out = {}
+    for seg in (full or "").split("/"):
+        m = re.fullmatch(r"([A-Z]{2,4})-([\d.]+)", seg.strip())
+        if m and m.group(1) in ("GWT", "NWT", "SWT", "DWT", "CL"):
+            out[m.group(1)] = m.group(2)
+    return out
+
+
+def log_meta():
+    """Per-item details from log.csv: full QR text (weights) and style used."""
+    try:
+        mtime = jp.LOG_FILE.stat().st_mtime
+    except FileNotFoundError:
+        return {}, {}
+    if _log_cache["mtime"] == mtime:
+        return _log_cache["meta"], _log_cache["fail"]
+    meta, fail = {}, {}
+    with jp.LOG_FILE.open(encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f):
+            note = row.get("note") or ""
+            out = (row.get("output") or "").replace("\\", "/")
+            name = Path(out).stem if out else (row.get("qr_id") or "")
+            if row.get("status") == "failed":
+                for k in {row.get("qr_id") or "", Path(row.get("source") or "").stem}:
+                    if k:
+                        fail[k] = re.sub(r"^no QR; ", "", note)[:300]
+            if not name:
+                continue
+            d = meta.setdefault(name, {})
+            m = re.search(r"full QR: ([^|]+)", note)
+            if m:
+                d["full_qr"] = m.group(1).strip()
+            m = re.search(r"style=(\w+)", note)
+            if m:
+                d["style"] = m.group(1)
+            if row.get("time"):
+                d["time"] = row["time"]
+    _log_cache.update(mtime=mtime, meta=meta, fail=fail)
+    return meta, fail
+
+
+def _scan(folder: Path, exts=(".jpg",)):
+    if not folder.exists():
+        return []
+    return [e for e in os.scandir(folder) if e.is_file() and os.path.splitext(e.name)[1].lower() in exts]
+
+
+def library_version() -> str:
+    parts = []
+    for folder, exts in ((jp.OUTPUT_DIR, (".jpg",)), (jp.NO_QR_OUTPUT_DIR, (".jpg",)),
+                         (jp.INPUT_DIR / "failed", tuple(jp.IMAGE_EXTS))):
+        for e in _scan(folder, exts):
+            st = e.stat()
+            parts.append(f"{folder.name}/{e.name}:{int(st.st_mtime)}")
+    return str(hash(tuple(sorted(parts))))
+
+
+def counts() -> dict:
+    return {
+        "collection": len(_scan(jp.OUTPUT_DIR)),
+        "needs_id": len(_scan(jp.NO_QR_OUTPUT_DIR)),
+        "failed": len(_scan(jp.INPUT_DIR / "failed", tuple(jp.IMAGE_EXTS))),
+    }
+
+
+def before_url(name: str) -> str | None:
+    p = jp.PREPARED_DIR / f"{name}.jpg"
+    if p.exists():
+        return f"/files/prepared/{name}.jpg?v={int(p.stat().st_mtime)}"
+    return f"/original/{name}" if jp.find_original(name) else None
+
+
+# ----------------------------------------------------------------------------
+# Routes
+# ----------------------------------------------------------------------------
+@app.get("/")
+def index():
+    return send_file(UI_FILE)
+
+
+@app.get("/api/state")
+def api_state():
+    with lock:
+        js = sorted(jobs.values(), key=lambda j: j["created"], reverse=True)[:60]
+        js = [{k: v for k, v in j.items() if k != "src"} for j in js]
+    return jsonify(
+        now=time.time(),
+        style=jp.STYLE,
+        styles=[{"key": k, "label": STYLE_META.get(k, (k.replace("_", " ").title(), ""))[0],
+                 "swatch": STYLE_META.get(k, ("", "linear-gradient(135deg,#ddd,#999)"))[1]}
+                for k in jp.STYLES],
+        api_ready=client is not None,
+        auth_enabled=bool(PASSWORD),
+        api_error=client_error,
+        model=jp.MODEL,
+        image_size=jp.IMAGE_SIZE,
+        qr_pattern=jp.QR_ID_PATTERN,
+        jobs=js,
+        counts=counts(),
+        library_version=library_version(),
+    )
+
+
+@app.get("/api/library")
+def api_library():
+    meta, fail = log_meta()
+    collection = []
+    for e in _scan(jp.OUTPUT_DIR):
+        name = os.path.splitext(e.name)[0]
+        m = meta.get(name, {})
+        mt = e.stat().st_mtime
+        collection.append({
+            "name": name,
+            "url": f"/files/output/{e.name}?v={int(mt)}",
+            "before": before_url(name),
+            "mtime": mt,
+            "full_qr": m.get("full_qr"),
+            "weights": _parse_qr(m.get("full_qr")),
+            "style": m.get("style"),
+            "has_original": jp.find_original(name) is not None,
+        })
+    collection.sort(key=lambda c: c["mtime"], reverse=True)
+
+    needs = []
+    for e in _scan(jp.NO_QR_OUTPUT_DIR):
+        stem = os.path.splitext(e.name)[0]
+        mt = e.stat().st_mtime
+        needs.append({"stem": stem, "url": f"/files/output/no_qr/{e.name}?v={int(mt)}",
+                      "before": before_url(stem), "mtime": mt})
+    needs.sort(key=lambda n: n["mtime"])
+
+    failed = []
+    for e in _scan(jp.INPUT_DIR / "failed", tuple(jp.IMAGE_EXTS)):
+        stem = os.path.splitext(e.name)[0]
+        failed.append({"file": e.name, "error": fail.get(stem) or "Processing failed.",
+                       "mtime": e.stat().st_mtime})
+    failed.sort(key=lambda f: f["mtime"], reverse=True)
+    return jsonify(collection=collection, needs_id=needs, failed=failed)
+
+
+@app.post("/api/upload")
+def api_upload():
+    files = request.files.getlist("files")
+    saved, skipped = [], []
+    jp.INPUT_DIR.mkdir(exist_ok=True)
+    for f in files:
+        ext = Path(f.filename or "").suffix.lower()
+        if ext not in jp.IMAGE_EXTS:
+            skipped.append(f.filename)
+            continue
+        tmp = jp.INPUT_DIR / f".{uuid.uuid4().hex}.uploading"
+        f.save(tmp)
+        with lock:
+            stem = jp.safe_filename(Path(f.filename).stem)
+            dest = jp.unique_path(jp.INPUT_DIR / f"{stem}{ext}")
+            while dest.name.lower() in by_file:          # name still held by a running job
+                dest = jp.unique_path(dest.with_name(f"{dest.stem}_x{ext}"))
+            os.replace(tmp, dest)
+            job = new_job("new", file=dest.name, name=dest.stem)
+            by_file[dest.name.lower()] = job["id"]
+            seen_sizes[dest.name.lower()] = dest.stat().st_size   # complete: no copy wait
+        job["thumb"] = make_thumb(dest, job["id"])
+        saved.append(dest.name)
+    return jsonify(saved=saved, skipped=skipped)
+
+
+@app.post("/api/style")
+def api_style():
+    style = (request.json or {}).get("style")
+    if style not in jp.STYLES:
+        return jsonify(error="Unknown style."), 400
+    jp.STYLE = style
+    save_settings()
+    return jsonify(style=style)
+
+
+@app.post("/api/redo")
+def api_redo():
+    body = request.json or {}
+    name, style = body.get("name", ""), body.get("style") or jp.STYLE
+    if style not in jp.STYLES:
+        return jsonify(error="Unknown style."), 400
+    if client is None:
+        return jsonify(error="Add your API key to the .env file first."), 503
+    src = jp.find_original(name)
+    if src is None:
+        return jsonify(error=f"The original photo for {name} is not in input/done or input/no_qr."), 404
+    with lock:
+        if any(j["name"] == name and j["kind"] == "redo" and j["status"] in ("queued", "working")
+               for j in jobs.values()):
+            return jsonify(error=f"{name} is already being regenerated."), 409
+        out = (jp.NO_QR_OUTPUT_DIR if src.parent.name == "no_qr" else jp.OUTPUT_DIR) / f"{name}.jpg"
+        thumb = (f"/files/output/{'no_qr/' if src.parent.name == 'no_qr' else ''}{name}.jpg"
+                 f"?v={int(out.stat().st_mtime)}") if out.exists() else None
+        job = new_job("redo", name=name, src=str(src), style=style, submitted=True,
+                      qr_id=None if src.parent.name == "no_qr" else name, thumb=thumb)
+    pool.submit(run_job, job)
+    return jsonify(job=job["id"])
+
+
+@app.post("/api/assign")
+def api_assign():
+    body = request.json or {}
+    stem, qr_id = body.get("stem", ""), (body.get("qr_id") or "").strip()
+    try:
+        name = jp.assign_qr_id(stem, qr_id, overwrite=bool(body.get("overwrite")))
+    except FileExistsError as e:
+        return jsonify(error=str(e), conflict=True), 409
+    except (FileNotFoundError, ValueError) as e:
+        return jsonify(error=str(e)), 400
+    warn = None
+    if jp.QR_ID_PATTERN and not re.match(jp.QR_ID_PATTERN, qr_id):
+        warn = f"Saved, but {qr_id} doesn't look like your usual tag format."
+    return jsonify(name=name, warning=warn)
+
+
+@app.post("/api/retry")
+def api_retry():
+    fname = Path((request.json or {}).get("file", "")).name
+    src = jp.INPUT_DIR / "failed" / fname
+    if not fname or not src.is_file():
+        return jsonify(error="That file is no longer in input/failed."), 404
+    dest = jp.move(src, jp.INPUT_DIR)
+    return jsonify(file=dest.name)
+
+
+@app.get("/api/download-all")
+def api_download_all():
+    buf = io.BytesIO()
+    files = _scan(jp.OUTPUT_DIR)
+    if not files:
+        abort(404)
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:   # JPEGs don't compress further
+        for e in files:
+            z.write(e.path, e.name)
+    buf.seek(0)
+    stamp = datetime.now().strftime("%Y-%m-%d")
+    return send_file(buf, mimetype="application/zip", as_attachment=True,
+                     download_name=f"jewellery-photos-{stamp}.zip")
+
+
+@app.get("/files/output/<path:sub>")
+def files_output(sub):
+    if sub.startswith("old/"):
+        abort(404)
+    return send_from_directory(jp.OUTPUT_DIR, sub, as_attachment=request.args.get("download") == "1",
+                               max_age=0)
+
+
+@app.get("/files/prepared/<path:sub>")
+def files_prepared(sub):
+    return send_from_directory(jp.PREPARED_DIR, sub, max_age=0)
+
+
+@app.get("/thumb/<path:sub>")
+def thumb(sub):
+    return send_from_directory(THUMB_DIR, sub, max_age=3600)
+
+
+@app.get("/original/<name>")
+def original(name):
+    """Fallback 'before' image when no prepared square exists."""
+    src = jp.find_original(name)
+    if src is None:
+        abort(404)
+    key = f"orig_{jp.safe_filename(name)}"
+    cached = THUMB_DIR / f"{key}.jpg"
+    if not cached.exists() or cached.stat().st_mtime < src.stat().st_mtime:
+        THUMB_DIR.mkdir(parents=True, exist_ok=True)
+        img = jp.square_zoom(jp.load_photo(src))
+        img.thumbnail((1024, 1024))
+        img.save(cached, "JPEG", quality=88)
+    return send_file(cached, max_age=0)
+
+
+def main():
+    load_settings()
+    jp.INPUT_DIR.mkdir(exist_ok=True)
+    for leftover in jp.INPUT_DIR.glob(".*.uploading"):
+        leftover.unlink(missing_ok=True)
+    threading.Thread(target=scanner, daemon=True).start()
+    url = f"http://{HOST}:{PORT}"
+    if PRODUCTION and not PASSWORD:
+        print("  WARNING: ATELIER_PASSWORD is not set - anyone who can reach this server can use it.")
+    if PRODUCTION:
+        from waitress import serve
+        print(f"  Atelier (production) listening on {url}", flush=True)
+        serve(app, host=HOST, port=PORT, threads=12, channel_timeout=300, ident="atelier")
+        return
+    print(f"\n  Atelier is running at {url}\n  Keep this window open. Ctrl+C to stop.\n")
+    if os.environ.get("ATELIER_NO_BROWSER") != "1":
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    app.run(host=HOST, port=PORT, threaded=True, use_reloader=False)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Atelier Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..700;1,6..96,400..600&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one card on the velvet, like a single piece on the tray. */
+:root {
+  --bg: #eef0f3; --surface: #ffffff; --raised: #f6f7f9;
+  --line: rgba(20, 24, 34, .10); --line-strong: rgba(20, 24, 34, .20);
+  --fg: #16181d; --muted: #5f636d; --faint: #8b8f99;
+  --gold: #8f6d33; --gold-hi: #b48a45; --gold-soft: rgba(143, 109, 51, .10); --on-gold: #ffffff;
+  --bad: #b8413a;
+  --shadow: 0 1px 2px rgba(16, 20, 30, .05), 0 18px 50px rgba(16, 20, 30, .10);
+  --display: "Bodoni Moda", "Didot", "Bodoni 72", Georgia, serif;
+  --body: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e0f13; --surface: #15161b; --raised: #1b1d23;
+    --line: rgba(236, 226, 206, .08); --line-strong: rgba(236, 226, 206, .17);
+    --fg: #ede7db; --muted: #a29d93; --faint: #6f6b64;
+    --gold: #d3b479; --gold-hi: #ecd39f; --gold-soft: rgba(211, 180, 121, .11); --on-gold: #17130b;
+    --bad: #ea8175;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 18px 50px rgba(0, 0, 0, .45);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e0f13; --surface: #15161b; --raised: #1b1d23;
+  --line: rgba(236, 226, 206, .08); --line-strong: rgba(236, 226, 206, .17);
+  --fg: #ede7db; --muted: #a29d93; --faint: #6f6b64;
+  --gold: #d3b479; --gold-hi: #ecd39f; --gold-soft: rgba(211, 180, 121, .11); --on-gold: #17130b;
+  --bad: #ea8175;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 18px 50px rgba(0, 0, 0, .45);
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); font: 400 15px/1.55 var(--body);
+  -webkit-font-smoothing: antialiased;
+  display: grid; place-items: center;
+  padding: 24px max(16px, env(safe-area-inset-right, 0px)) 24px max(16px, env(safe-area-inset-left, 0px));
+  background-image: radial-gradient(70% 55% at 50% 0%, var(--gold-soft), transparent 70%);
+}
+.card {
+  width: min(400px, 100%); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 22px; box-shadow: var(--shadow); padding: 40px 34px 30px; text-align: center;
+}
+.gem { width: 40px; height: 40px; color: var(--gold); margin: 0 auto 14px; display: block; }
+h1 { margin: 0; font: italic 500 40px/1 var(--display); }
+h1 b { font-style: normal; font-weight: 500; color: var(--gold); font-size: .6em; vertical-align: .25em; margin-left: 4px; }
+.sub { margin: 10px 0 28px; color: var(--muted); font-size: 14px; }
+form { display: grid; gap: 12px; text-align: left; }
+label { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
+input {
+  height: 46px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line-strong);
+  background: var(--raised); color: var(--fg); font: 15px var(--mono); width: 100%;
+}
+input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+button {
+  height: 46px; border-radius: 999px; border: 1px solid var(--gold); background: var(--gold); color: var(--on-gold);
+  font: 600 15px var(--body); cursor: pointer; margin-top: 6px;
+}
+button:hover { background: var(--gold-hi); border-color: var(--gold-hi); }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.msg { margin: 0; min-height: 1.3em; font-size: 13.5px; color: var(--bad); text-align: center; }
+.foot { margin: 22px 0 0; font-size: 12px; color: var(--faint); }
+</style>
+</head>
+<body>
+  <main class="card">
+    <svg class="gem" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true">
+      <path d="M14 9h20l9 11-19 20L5 20z"/><path d="M5 20h38M14 9l5 11 5-11 5 11 5-11M19 20l5 20 5-20"/>
+    </svg>
+    <h1>Atelier<b>&#9670;</b></h1>
+    <p class="sub">Product photography for Aurana Gold</p>
+    <form method="post" action="/login">
+      <label for="password">Studio password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+      <button type="submit">Enter the studio</button>
+      <p class="msg" id="msg" role="alert"></p>
+    </form>
+    <p class="foot">Private workspace. Ask the owner for access.</p>
+  </main>
+<script>
+  try { const t = localStorage.getItem("atelier-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  const q = new URLSearchParams(location.search);
+  const msg = document.getElementById("msg");
+  if (q.has("error")) msg.textContent = "That password isn't right. Try again.";
+  if (q.has("locked")) msg.textContent = "Too many attempts. Wait 15 minutes, then try again.";
+</script>
+</body>
+</html>
