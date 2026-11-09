@@ -26,7 +26,7 @@ def parse_tag(full_qr: str | None) -> dict:
     out = {}
     for seg in (full_qr or "").split("/"):
         m = re.fullmatch(r"([A-Z]{2,4})-([\d.]+)", seg.strip())
-        if m:
+        if m and m.group(1) in {k for k, _ in FIELDS}:      # weights only, not the ID
             out[m.group(1)] = m.group(2)
     return out
 

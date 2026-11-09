@@ -36,6 +36,12 @@ from flask import (Flask, abort, jsonify, redirect, request, send_file,
                    send_from_directory, session)
 from PIL import Image, ImageOps
 
+try:                                    # iPhone photos (HEIC) for "Scan tag"
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+except ImportError:
+    pass
+
 import details as det
 import jewel_photos as jp
 
@@ -534,12 +540,47 @@ def api_redo():
     return jsonify(job=job["id"])
 
 
+@app.post("/api/scan-tag")
+def api_scan_tag():
+    """Read the QR code from a close-up photo of a tag (phone camera or file)."""
+    f = request.files.get("photo")
+    if not f:
+        return jsonify(error="Take or choose a photo of the tag first."), 400
+    try:
+        with Image.open(f.stream) as im:
+            img = ImageOps.exif_transpose(im)
+            img.load()
+    except Exception:
+        return jsonify(error="That file couldn't be opened as a photo. Use a JPG or PNG."), 400
+    img.thumbnail((3000, 3000))                     # phone photos: plenty for a close-up
+    qr = jp.read_qr(img, time_limit=20)
+    if not qr:
+        return jsonify(error="No QR code could be read in that photo. Move closer so the code "
+                             "fills more of the frame, keep it sharp and well lit, and try again."), 422
+    return jsonify(full_qr=qr, qr_id=jp.qr_to_id(qr), weights=det.parse_tag(qr))
+
+
+@app.post("/api/tag-details")
+def api_tag_details():
+    body = request.json or {}
+    try:
+        text = jp.set_tag_details(body.get("name", ""), body.get("full_qr"), body.get("weights"),
+                                  how=body.get("how") or "hand")
+    except (FileNotFoundError, ValueError) as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(full_qr=text, weights=det.parse_tag(text))
+
+
 @app.post("/api/assign")
 def api_assign():
     body = request.json or {}
     stem, qr_id = body.get("stem", ""), (body.get("qr_id") or "").strip()
+    if "/" in qr_id and not body.get("full_qr"):         # full QR text pasted into the ID box
+        body["full_qr"], qr_id = qr_id, jp.qr_to_id(qr_id)
     try:
-        name = jp.assign_qr_id(stem, qr_id, overwrite=bool(body.get("overwrite")))
+        name = jp.assign_qr_id(stem, qr_id, overwrite=bool(body.get("overwrite")),
+                               full_qr=body.get("full_qr"), weights=body.get("weights"),
+                               how=body.get("how") or "hand")
     except FileExistsError as e:
         return jsonify(error=str(e), conflict=True), 409
     except (FileNotFoundError, ValueError) as e:

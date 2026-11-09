@@ -203,7 +203,7 @@ def _enhanced_versions(crop: np.ndarray):
                                         cv2.THRESH_BINARY, int(31 * sc) | 1, 5)
 
 
-def read_qr(img: Image.Image) -> str | None:
+def read_qr(img: Image.Image, time_limit: float | None = None) -> str | None:
     """Return the raw QR text, or None. DSLR photos are big and the QR is small."""
     gray = cv2.cvtColor(np.array(img.convert("RGB")), cv2.COLOR_RGB2GRAY)
     start = time.time()
@@ -226,7 +226,7 @@ def read_qr(img: Image.Image) -> str | None:
             v = cv2.copyMakeBorder(v, 60, 60, 60, 60, cv2.BORDER_CONSTANT, value=255)
             if (t := _decode(v)):
                 return t
-            if time.time() - start > QR_TIME_LIMIT_SEC:
+            if time.time() - start > (time_limit or QR_TIME_LIMIT_SEC):
                 return None
     return None
 
@@ -621,9 +621,47 @@ def redo(client, ids: list[str]) -> None:
         redo_one(src, client)
 
 
-def assign_qr_id(stem: str, qr_id: str, overwrite: bool = False) -> str:
+def tag_text(qr_id: str, full_qr: str | None = None, weights: dict | None = None) -> str | None:
+    """Tag details to store for an item: the full QR text when we have it (scanned
+    or pasted), otherwise one built from weights typed by hand, in the same
+    'ID/GWT-x/NWT-y/...' form so everything downstream reads it the same way."""
+    if full_qr and full_qr.strip():
+        full_qr = full_qr.strip()
+        if safe_filename(qr_to_id(full_qr)) != safe_filename(qr_id.strip()):
+            raise ValueError(f"The ID doesn't match the tag ({qr_to_id(full_qr)}).")
+        return full_qr
+    parts = []
+    for key in ("GWT", "NWT", "SWT", "CL"):
+        v = str((weights or {}).get(key) or "").strip()
+        if v:
+            if not re.fullmatch(r"\d+(\.\d+)?", v):
+                raise ValueError(f"{key} must be a number, like 2.040.")
+            parts.append(f"{key}-{v}")
+    return "/".join([qr_id.strip()] + parts) if parts else None
+
+
+def set_tag_details(name: str, full_qr: str | None = None, weights: dict | None = None,
+                    how: str = "hand") -> str:
+    """Add or replace the tag details (weights) of a finished item."""
+    if not (OUTPUT_DIR / f"{name}.jpg").exists():
+        raise FileNotFoundError(f"{name} isn't in the collection.")
+    text = tag_text(name, full_qr, weights)
+    if not text:
+        raise ValueError("Scan the tag, paste its QR text or type at least one weight.")
+    log({"source": f"{name}.jpg", "qr_id": name, "status": "details", "output": f"{name}.jpg",
+         "note": f"full QR: {text} | tag details added ({how})"})
+    return text
+
+
+def assign_qr_id(stem: str, qr_id: str, overwrite: bool = False,
+                 full_qr: str | None = None, weights: dict | None = None,
+                 how: str = "hand") -> str:
     """Give a no-QR item its QR ID: output/no_qr/<stem>.jpg -> output/<ID>.jpg and
-    input/no_qr/<stem>.* -> input/done/<ID>.*  Returns the final file name stem."""
+    input/no_qr/<stem>.* -> input/done/<ID>.*  Returns the final file name stem.
+    full_qr (scanned/pasted) or weights (typed) keep the tag details with it."""
+    if qr_id and "/" in qr_id and not full_qr:          # full QR text pasted into the ID box
+        full_qr, qr_id = qr_id, qr_to_id(qr_id)
+    details_text = tag_text(qr_id, full_qr, weights) if qr_id.strip() else None
     name = safe_filename(qr_id.strip())
     if not qr_id.strip():
         raise ValueError("Type the QR ID first.")
@@ -651,8 +689,11 @@ def assign_qr_id(stem: str, qr_id: str, overwrite: bool = False) -> str:
     prep = PREPARED_DIR / f"{stem}.jpg"
     if prep.exists():
         _retry_fs(os.replace, str(prep), str(PREPARED_DIR / f"{name}.jpg"))
+    note = f"QR ID added by hand (was no_qr/{stem}.jpg)"
+    if details_text:
+        note = f"full QR: {details_text} | {note}; details: {how}"
     log({"source": f"{stem}.jpg", "qr_id": name, "status": "assigned", "output": dest_out.name,
-         "note": f"QR ID added by hand (was no_qr/{stem}.jpg)"})
+         "note": note})
     return name
 
 

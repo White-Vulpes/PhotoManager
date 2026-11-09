@@ -329,9 +329,6 @@ html, body { overflow-x: clip; }
 .pair figure { margin: 0; display: grid; gap: 6px; }
 .pair img { aspect-ratio: 1; width: 100%; object-fit: cover; border-radius: 9px; background: var(--sunken); cursor: zoom-in; }
 .pair figcaption { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
-.tagless form { display: grid; gap: 8px; }
-.tagless label { font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
-.tagless label .mono { font-size: 12px; color: var(--faint); }
 .field { display: flex; gap: 8px; }
 .field input {
   flex: 1; min-width: 0; height: 40px; padding: 0 14px; border-radius: 999px;
@@ -344,6 +341,42 @@ html, body { overflow-x: clip; }
 .hint.err { color: var(--bad); }
 .hint.warn { color: var(--attn); }
 .hint button { margin-left: 8px; }
+.tagform { display: grid; gap: 10px; }
+.tagform > label { font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+.tagform > label .mono { font-size: 12px; color: var(--faint); }
+.tagform .field input.paste { text-transform: none; font-size: 13px; }
+.btn.scan { padding: 0 14px; }
+.btn.scan svg { width: 17px; height: 17px; }
+.btn.scan.busy svg { animation: pulse 1s ease-in-out infinite; }
+.tagchips {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 8px 8px 10px;
+  border-radius: 12px; background: var(--gold-soft); border: 1px solid color-mix(in srgb, var(--gold) 35%, transparent);
+}
+.tchip { display: inline-flex; align-items: baseline; gap: 6px; padding: 3px 9px; border-radius: 999px; background: var(--surface); font: 500 13px var(--mono); }
+.tchip b { font-weight: 400; font-size: 10.5px; letter-spacing: .08em; color: var(--gold); }
+.tchip.none { font-family: var(--body); color: var(--muted); }
+.tsrc { font-size: 12px; color: var(--muted); margin-left: 2px; }
+.tclear {
+  margin-left: auto; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line-strong);
+  background: transparent; cursor: pointer; font-size: 16px; line-height: 1; color: var(--muted);
+}
+.tclear:hover { color: var(--fg); border-color: var(--gold); }
+.manual summary { cursor: pointer; font-size: 13px; color: var(--muted); width: fit-content; }
+.manual summary:hover { color: var(--gold); }
+.manual.off summary { opacity: .5; pointer-events: none; }
+.wgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+@media (max-width: 480px) { .wgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.wgrid label { display: grid; gap: 4px; font: 10.5px var(--mono); letter-spacing: .08em; color: var(--gold); }
+.wgrid input {
+  height: 36px; min-width: 0; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line-strong);
+  background: var(--raised); font: 14px var(--mono);
+}
+.wgrid input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+.tagform-foot { display: flex; align-items: flex-start; gap: 10px; }
+.tagform-foot .hint { flex: 1; padding-top: 9px; }
+.lb-addtag { border: 1px dashed color-mix(in srgb, var(--attn) 45%, transparent); border-radius: 12px; padding: 14px; display: grid; gap: 6px; }
+.lb-addtag .eyebrow { margin: 0; color: var(--attn); }
+.lb-addtag-sub { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
 
 /* ---------- failed ---------- */
 .failed-list { display: grid; gap: 8px; margin-top: 14px; }
@@ -597,7 +630,8 @@ html, body { overflow-x: clip; }
       <div class="grow"></div>
     </div>
     <p class="eyebrow" style="margin-top:-8px;margin-bottom:16px;letter-spacing:.04em;text-transform:none;font-size:14px">
-      The QR code on these couldn't be read. Check the tag in your photo, type its ID and save.
+      The QR code on these couldn't be read. Tap <b>Scan tag</b> and photograph the tag up close
+      (easiest on your phone), paste the QR text, or type the ID and weights.
     </p>
     <div class="tagless-grid" id="needs"></div>
   </section>
@@ -647,6 +681,11 @@ html, body { overflow-x: clip; }
     <div id="lb-weights-wrap">
       <dl class="weights" id="lb-weights"></dl>
       <p class="rawqr" id="lb-raw"></p>
+    </div>
+    <div class="lb-addtag" id="lb-addtag" hidden>
+      <p class="eyebrow">No tag details yet</p>
+      <p class="lb-addtag-sub">Add the weights so they appear on the photo with details.</p>
+      <div id="lb-addtag-form"></div>
     </div>
     <div>
       <div class="row"><span>Look</span><span id="lb-style"></span></div>
@@ -966,43 +1005,171 @@ html, body { overflow-x: clip; }
     if (!$("#lb").hidden) refreshLightbox();
   }
 
-  function createTagless(n) {
-    const el = document.createElement("article");
-    el.className = "tagless";
-    const id = "qr-" + n.stem.replace(/[^A-Za-z0-9_-]/g, "_");
-    el.innerHTML = `<div class="pair">
-        <figure><img class="b" alt=""><figcaption>Your photo</figcaption></figure>
-        <figure><img class="a" alt=""><figcaption>Retouched</figcaption></figure>
+  /* ---------- tag details form (scan / paste / type) ---------- */
+  const TAG_KEYS = ["GWT", "NWT", "SWT", "CL"];
+  const qrToId = t => String(t || "").split("/")[0].trim().toUpperCase();
+  function parseTag(text) {
+    const w = {};
+    String(text || "").split("/").forEach(seg => {
+      const m = seg.trim().match(/^([A-Z]{2,4})-([\d.]+)$/);
+      if (m && ["GWT", "NWT", "SWT", "CL", "DWT"].includes(m[1])) w[m[1]] = m[2];
+    });
+    return w;
+  }
+  const CAM_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.6-2.2h6.8L17 8h3v11H4z"/><circle cx="12" cy="13.2" r="3.4"/></svg>';
+  let tagFormSeq = 0;
+
+  /* opts: { fixedId, label, labelRight, onSave(payload) -> Promise } */
+  function buildTagForm(opts) {
+    const uid = "tf" + (++tagFormSeq);
+    const form = document.createElement("form");
+    form.className = "tagform";
+    form.noValidate = true;
+    const fixed = !!opts.fixedId;
+    form.innerHTML = `
+      <label for="${uid}-id"><span>${esc(opts.label)}</span>${opts.labelRight ? `<span class="mono">${esc(opts.labelRight)}</span>` : ""}</label>
+      <div class="field">
+        <input id="${uid}-id" class="${fixed ? "paste" : ""}" autocomplete="off" spellcheck="false"
+          placeholder="${fixed ? "Paste the QR text here" : "ID, or paste the QR text"}">
+        <button class="btn scan" type="button" title="Take or choose a close-up photo of the tag">${CAM_ICON}<span>Scan tag</span></button>
       </div>
-      <form novalidate>
-        <label for="${id}"><span>QR ID for this piece</span><span class="mono">${esc(n.stem)}</span></label>
-        <div class="field"><input id="${id}" autocomplete="off" spellcheck="false" placeholder="e.g. LRG-1807"><button class="btn primary" type="submit">Save</button></div>
-        <p class="hint"></p>
-      </form>`;
-    const form = el.querySelector("form"), input = el.querySelector("input"), hint = el.querySelector(".hint");
-    el.querySelectorAll(".pair img").forEach(img => img.addEventListener("click", () => window.open(img.src, "_blank")));
-    const submit = async (overwrite) => {
-      const qr = input.value.trim().toUpperCase();
-      hint.className = "hint"; hint.textContent = "";
-      if (!qr) { hint.className = "hint err"; hint.textContent = "Type the ID printed on the tag first."; input.focus(); return; }
-      const btn = form.querySelector("button[type=submit]"); btn.disabled = true;
+      <input type="file" accept="image/*" hidden id="${uid}-file">
+      <div class="tagchips" hidden></div>
+      <details class="manual">
+        <summary>Enter weights by hand</summary>
+        <div class="wgrid">
+          ${TAG_KEYS.map(k => `<label for="${uid}-${k}"><span>${k}</span><input id="${uid}-${k}" data-k="${k}" inputmode="decimal" autocomplete="off" placeholder="0.000"></label>`).join("")}
+        </div>
+      </details>
+      <div class="tagform-foot"><p class="hint"></p><button class="btn primary save" type="submit">Save</button></div>`;
+    const idIn = form.querySelector(`#${uid}-id`), file = form.querySelector(`#${uid}-file`);
+    const scanBtn = form.querySelector(".scan"), chips = form.querySelector(".tagchips");
+    const manual = form.querySelector(".manual"), hint = form.querySelector(".hint");
+    const saveBtn = form.querySelector(".save");
+    let tag = null;            // { full, id, weights, how }
+    let warnedNoDetails = false;
+    const setHint = (msg, kind) => { hint.className = "hint" + (kind ? " " + kind : ""); hint.textContent = msg || ""; };
+
+    function renderChips() {
+      if (!tag) { chips.hidden = true; chips.innerHTML = ""; manual.classList.remove("off"); return; }
+      const w = tag.weights, keys = Object.keys(w);
+      const src = { scan: "From the scanned tag", pasted: "From the pasted QR text" }[tag.how] || "";
+      chips.innerHTML = (keys.length ? keys.map(k => `<span class="tchip"><b>${k}</b>${esc(w[k])}</span>`).join("")
+        : `<span class="tchip none">The tag has no weights</span>`) +
+        `<span class="tsrc">${src}</span><button type="button" class="tclear" aria-label="Clear tag details">&times;</button>`;
+      chips.querySelector(".tclear").addEventListener("click", () => { tag = null; renderChips(); setHint(""); idIn.focus(); });
+      chips.hidden = false;
+      manual.open = false;
+      manual.classList.add("off");
+    }
+    function applyTag(full, how) {
+      const id = qrToId(full);
+      if (!id) return false;
+      if (fixed && id !== opts.fixedId.toUpperCase()) {
+        setHint(`That tag is for ${id}, not ${opts.fixedId}.`, "err");
+        return false;
+      }
+      tag = { full: full.trim(), id, weights: parseTag(full), how };
+      if (!fixed) idIn.value = id; else idIn.value = "";
+      renderChips();
+      setHint(Object.keys(tag.weights).length ? "" : "Saved tag text has no weights in it.", Object.keys(tag.weights).length ? "" : "warn");
+      warnedNoDetails = false;
+      return true;
+    }
+
+    idIn.addEventListener("paste", e => {
+      const t = (e.clipboardData || window.clipboardData)?.getData("text") || "";
+      if (t.includes("/")) { e.preventDefault(); applyTag(t, "pasted"); }
+    });
+    idIn.addEventListener("input", () => {
+      const v = idIn.value;
+      if (v.includes("/")) { applyTag(v, "pasted"); return; }
+      if (tag && !fixed && v.trim().toUpperCase() !== tag.id) {
+        tag = null; renderChips();
+        setHint("Tag details cleared because the ID changed.", "warn");
+      }
+    });
+
+    scanBtn.addEventListener("click", () => file.click());
+    file.addEventListener("change", async () => {
+      const f = file.files[0]; file.value = "";
+      if (!f) return;
+      const label = scanBtn.querySelector("span");
+      scanBtn.disabled = true; label.textContent = "Reading…"; scanBtn.classList.add("busy");
+      setHint("Reading the QR code on the tag…");
+      const fd = new FormData(); fd.append("photo", f, f.name || "tag.jpg");
       try {
-        const r = await api("/api/assign", { method: "POST", body: JSON.stringify({ stem: el.dataset.key, qr_id: qr, overwrite }) });
-        toast(r.warning || `Saved as ${r.name}.`);
-        refreshLib();
+        const r = await fetch("/api/scan-tag", { method: "POST", body: fd });
+        if (r.status === 401) { location.href = "/login"; return; }
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || "The tag couldn't be read.");
+        if (applyTag(d.full_qr, "scan")) toast(`Tag read: ${d.qr_id}`);
+      } catch (err) { setHint(err.message, "err"); }
+      finally { scanBtn.disabled = false; label.textContent = "Scan tag"; scanBtn.classList.remove("busy"); }
+    });
+
+    const manualWeights = () => {
+      const w = {};
+      form.querySelectorAll(".wgrid input").forEach(i => { const v = i.value.trim().replace(",", "."); if (v) w[i.dataset.k] = v; });
+      return w;
+    };
+    form.querySelectorAll(".wgrid input").forEach(i => i.addEventListener("input", () => { warnedNoDetails = false; }));
+
+    async function save(overwrite) {
+      setHint("");
+      const qrId = fixed ? opts.fixedId : idIn.value.trim().toUpperCase();
+      if (!qrId) { setHint("Type the ID printed on the tag, or scan the tag.", "err"); idIn.focus(); return; }
+      const w = manualWeights();
+      const bad = Object.entries(w).find(([, v]) => !/^\d+(\.\d+)?$/.test(v));
+      if (!tag && bad) { setHint(`${bad[0]} must be a number, like 2.040.`, "err"); manual.open = true; return; }
+      const hasDetails = !!tag || Object.keys(w).length > 0;
+      if (!hasDetails && !opts.allowIdOnly) { setHint("Scan the tag, paste its QR text or type a weight first.", "err"); return; }
+      if (!hasDetails && !warnedNoDetails) {
+        warnedNoDetails = true;
+        setHint("No weights yet, so the photo with details will only show the ID. Scan the tag or add weights, or press Save again to save the ID only.", "warn");
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        await opts.onSave({
+          qr_id: qrId,
+          full_qr: tag ? tag.full : null,
+          weights: tag ? null : w,
+          how: tag ? tag.how : (Object.keys(w).length ? "hand" : null),
+          overwrite,
+        });
       } catch (err) {
-        btn.disabled = false;
-        hint.className = "hint err";
-        hint.textContent = err.message;
+        setHint(err.message, "err");
         if (err.data && err.data.conflict && !overwrite && !/processed/.test(err.message)) {
           const b = document.createElement("button");
           b.type = "button"; b.className = "btn small"; b.textContent = "Replace it";
-          b.addEventListener("click", () => submit(true));
+          b.addEventListener("click", () => save(true));
           hint.appendChild(b);
         }
-      }
-    };
-    form.addEventListener("submit", e => { e.preventDefault(); submit(false); });
+      } finally { saveBtn.disabled = false; }
+    }
+    form.addEventListener("submit", e => { e.preventDefault(); save(false); });
+    return form;
+  }
+
+  function createTagless(n) {
+    const el = document.createElement("article");
+    el.className = "tagless";
+    el.innerHTML = `<div class="pair">
+        <figure><img class="b" alt=""><figcaption>Your photo</figcaption></figure>
+        <figure><img class="a" alt=""><figcaption>Retouched</figcaption></figure>
+      </div>`;
+    el.querySelectorAll(".pair img").forEach(img => img.addEventListener("click", () => window.open(img.src, "_blank")));
+    el.appendChild(buildTagForm({
+      label: "QR ID for this piece",
+      labelRight: n.stem,
+      allowIdOnly: true,
+      onSave: async payload => {
+        const r = await api("/api/assign", { method: "POST", body: JSON.stringify({ stem: el.dataset.key, ...payload }) });
+        toast(r.warning || `Saved as ${r.name}${payload.full_qr || payload.how === "hand" ? " with its tag details" : ""}.`);
+        refreshLib();
+      },
+    }));
     return el;
   }
   function updateTagless(el, n) {
@@ -1049,6 +1216,22 @@ html, body { overflow-x: clip; }
     $("#lb-weights").innerHTML = cells.join("");
     $("#lb-weights").style.gridTemplateColumns = `repeat(${Math.max(cells.length, 1)}, minmax(0,1fr))`;
     $("#lb-weights-wrap").hidden = !cells.length;
+    const add = $("#lb-addtag"), slot = $("#lb-addtag-form");
+    add.hidden = cells.length > 0;
+    if (!cells.length && slot.dataset.name !== c.name) {
+      slot.dataset.name = c.name;
+      slot.innerHTML = "";
+      slot.appendChild(buildTagForm({
+        fixedId: c.name,
+        label: "Tag details",
+        onSave: async payload => {
+          await api("/api/tag-details", { method: "POST", body: JSON.stringify({ name: c.name, full_qr: payload.full_qr, weights: payload.weights, how: payload.how }) });
+          toast(`Tag details saved for ${c.name}.`);
+          slot.dataset.name = "";
+          await refreshLib();
+        },
+      }));
+    }
     $("#lb-raw").textContent = c.full_qr || "";
     $("#lb-style").textContent = c.style ? styleLabel(c.style) : "Not recorded";
     $("#lb-file").textContent = `${c.name}.jpg`;
