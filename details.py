@@ -69,7 +69,9 @@ def render(photo: Path, name: str, full_qr: str | None = None) -> Image.Image:
 
     pad_x, pad_b = int(44 * u), int(38 * u)
     # IDs in the tag-style mono: every character (the hyphen too) must read exactly
-    id_font = _font("IBMPlexMono-Medium.ttf", int(54 * u))
+    # longer labels (a new product's category) are set smaller than a short tag ID
+    id_size = 54 * max(34 / 54, min(1.0, 11 / max(1, len(name))))
+    id_font = _font("IBMPlexMono-Medium.ttf", int(id_size * u))
     lbl_font = _font("IBMPlexMono-Regular.ttf", int(19 * u))
     val_font = _font("IBMPlexMono-Medium.ttf", int(27 * u))
 

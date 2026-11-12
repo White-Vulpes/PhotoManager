@@ -406,6 +406,21 @@ def tag_texts(names) -> dict:
     return out
 
 
+def _render_details(src: Path, key: str, label: str, full: str | None) -> Path:
+    """Cached 'with details' render of src (label + tag weights on the photo),
+    redrawn when the photo or its details change."""
+    tag = hashlib.sha1(f"{src.stat().st_mtime_ns}|{label}|{full}|{det.BRAND_TEXT}".encode()).hexdigest()[:10]
+    dest = DETAILS_DIR / f"{key}.{tag}.jpg"
+    with _details_lock:
+        if not dest.exists():
+            if DETAILS_DIR.exists():
+                for old in DETAILS_DIR.iterdir():
+                    if old.name.startswith(key + ".") and old != dest:
+                        old.unlink(missing_ok=True)
+            det.render_to(src, label, full, dest)
+    return dest
+
+
 def details_file(name: str, full: str | None = None) -> Path | None:
     """The 'with details' version of output/<name>.jpg (ID + tag weights on the
     photo), cached until the photo or its tag data changes."""
@@ -414,16 +429,32 @@ def details_file(name: str, full: str | None = None) -> Path | None:
         return None
     if full is None:
         full = tag_texts([name])[name][0]
-    tag = hashlib.sha1(f"{src.stat().st_mtime_ns}|{full}|{det.BRAND_TEXT}".encode()).hexdigest()[:10]
-    dest = DETAILS_DIR / f"{name}.{tag}.jpg"
-    with _details_lock:
-        if not dest.exists():
-            if DETAILS_DIR.exists():
-                for old in DETAILS_DIR.iterdir():
-                    if old.name.startswith(name + ".") and old != dest:
-                        old.unlink(missing_ok=True)
-            det.render_to(src, name, full, dest)
-    return dest
+    return _render_details(src, name, name, full)
+
+
+def new_product_label(np: dict) -> str:
+    """What a new product (no barcode yet) is called on its photo: its category,
+    plus the subcategory when that still fits on one line."""
+    label = np.get("category") or "New product"
+    if np.get("subcategory") and len(label) + len(np["subcategory"]) <= 22:
+        label += f" · {np['subcategory']}"
+    return label
+
+
+def no_qr_details_file(stem: str) -> Path | None:
+    """'With details' version of a no-QR photo saved as a new product: its
+    category and the weights entered for it."""
+    stem = _safe_key(stem)
+    src = jp.NO_QR_OUTPUT_DIR / f"{stem}.jpg" if stem else None
+    np = load_new_products().get(stem) if stem else None
+    if not src or not src.is_file() or not np:
+        return None
+    w = dict(np.get("weights") or {})
+    if w.get("GWT"):
+        less = sum(float(w[k]) for k in NEW_WEIGHT_KEYS[1:] if w.get(k))
+        w["NWT"] = f"{float(w['GWT']) - less:.3f}"
+    full = "/".join(["new"] + [f"{k}-{w[k]}" for k in ("GWT", "NWT", "SWT", "SOL", "CL") if w.get(k)])
+    return _render_details(src, f"no_qr~{stem}", new_product_label(np), full)
 
 
 def before_url(name: str) -> str | None:
@@ -827,8 +858,8 @@ def api_delete():
             moved.append({"from": p.relative_to(jp.BASE_DIR).as_posix(), "to": to.name})
         (dest / "manifest.json").write_text(json.dumps(
             {"kind": kind, "key": key, "deleted": time.time(), "files": moved}, indent=1), encoding="utf-8")
-    if kind == "piece" and DETAILS_DIR.exists():
-        for d in DETAILS_DIR.glob(f"{key}.*.jpg"):
+    if kind in ("piece", "needs_id") and DETAILS_DIR.exists():
+        for d in DETAILS_DIR.glob(f"{'no_qr~' if kind == 'needs_id' else ''}{key}.*.jpg"):
             d.unlink(missing_ok=True)
     return jsonify(trash=tid, count=len(moved))
 
@@ -917,6 +948,17 @@ def files_details(fname):
     return send_file(path, mimetype="image/jpeg", max_age=0,
                      as_attachment=request.args.get("download") == "1",
                      download_name=f"{name}.jpg")
+
+
+@app.get("/files/details/no_qr/<fname>")
+def files_details_no_qr(fname):
+    stem = fname[:-4] if fname.lower().endswith(".jpg") else fname
+    path = no_qr_details_file(stem)
+    if path is None:
+        abort(404)
+    return send_file(path, mimetype="image/jpeg", max_age=0,
+                     as_attachment=request.args.get("download") == "1",
+                     download_name=f"{stem}-details.jpg")
 
 
 @app.get("/files/output/<path:sub>")

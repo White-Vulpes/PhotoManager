@@ -580,6 +580,7 @@ html, body { overflow-x: clip; }
 .modal-foot { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .odoo-how { margin: 0; font-size: 13px; color: var(--muted); max-width: 60ch; }
 .btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+.btn.off { opacity: .45; }
 @media (max-width: 640px) { .odoo-list .hide-sm { display: none; } .modal-card { padding: 18px; } }
 
 /* ---------- toast ---------- */
@@ -1471,10 +1472,14 @@ html, body { overflow-x: clip; }
     del.className = "card-del";
     del.innerHTML = `<div class="left">
         <a class="btn small dl" href="#">${DL_ICON}<span>Download</span></a>
+        <a class="btn small dl-details" href="#">With details</a>
         <button class="btn small redo" type="button">Regenerate</button>
       </div>
       <button class="btn small danger" type="button" data-label="Delete photo">${TRASH_ICON}<span>Delete photo</span></button>`;
     armDelete(del.querySelector(".danger"), () => deleteItem("needs_id", el.dataset.key, el.dataset.key));
+    del.querySelector(".dl-details").addEventListener("click", e => {
+      if (e.currentTarget.classList.contains("off")) { e.preventDefault(); toast(e.currentTarget.title); }
+    });
     del.querySelector(".redo").addEventListener("click", async e => {
       const style = S.st ? S.st.style : "";
       e.target.disabled = true;
@@ -1492,6 +1497,11 @@ html, body { overflow-x: clip; }
     setImg(el.querySelector("img.a"), n.url);
     el.querySelector(".np")._update(n.new_product || null);
     el.querySelector(".dl").href = n.url.split("?")[0] + "?download=1";
+    const dd = el.querySelector(".dl-details");
+    dd.href = `/files/details/no_qr/${encodeURIComponent(n.stem)}.jpg?download=1`;
+    dd.classList.toggle("off", !n.new_product);
+    dd.title = n.new_product ? "The photo with its category and weights on it"
+      : "Save it as a new product (or add its tag) first, so there are details to show.";
     const busy = (S.st?.jobs || []).some(j => j.kind === "redo" && j.name === n.stem && ["queued", "working"].includes(j.status));
     const redo = el.querySelector(".redo");
     redo.disabled = busy || !n.has_original;
