@@ -21,6 +21,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import threading
 import time
 import uuid
@@ -609,6 +610,99 @@ def api_retry():
     return jsonify(file=dest.name)
 
 
+# --- Delete (to trash/, with undo) -----------------------------------------
+TRASH_DIR = jp.BASE_DIR / "trash"
+TRASH_KEEP_DAYS = 30
+_trash_lock = threading.Lock()
+
+
+def _safe_key(s: str) -> str | None:
+    s = (s or "").strip()
+    if not s or s.startswith(".") or any(c in s for c in '/\\:\0') or ".." in s:
+        return None
+    return s
+
+
+def _files_for(kind: str, key: str) -> list[Path]:
+    """Every file that belongs to a piece: the retouched image, its original,
+    the framed square sent to the AI and earlier versions in output/old."""
+    def originals(folder: Path):
+        return [p for p in folder.glob("*") if p.is_file() and p.stem == key
+                and p.suffix.lower() in jp.IMAGE_EXTS] if folder.exists() else []
+    if kind == "failed":
+        p = jp.INPUT_DIR / "failed" / key
+        return [p] if p.is_file() else []
+    if kind == "needs_id":
+        files = [jp.NO_QR_OUTPUT_DIR / f"{key}.jpg"] + originals(jp.INPUT_DIR / "no_qr")
+    else:
+        files = [jp.OUTPUT_DIR / f"{key}.jpg"] + originals(jp.INPUT_DIR / "done")
+        old = re.compile(re.escape(key) + r"_\d{8}-\d{6}(_\d+)?\.jpg")
+        if jp.OLD_OUTPUT_DIR.exists():
+            files += [p for p in jp.OLD_OUTPUT_DIR.iterdir() if old.fullmatch(p.name)]
+    files.append(jp.PREPARED_DIR / f"{key}.jpg")
+    return [p for p in files if p.is_file()]
+
+
+def purge_trash():
+    """Deleted pieces stay in trash/ for TRASH_KEEP_DAYS, then go for good."""
+    if not TRASH_DIR.exists():
+        return
+    cutoff = time.time() - TRASH_KEEP_DAYS * 86400
+    for d in TRASH_DIR.iterdir():
+        if d.is_dir() and d.stat().st_mtime < cutoff:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+@app.post("/api/delete")
+def api_delete():
+    body = request.json or {}
+    kind, key = body.get("kind"), _safe_key(body.get("key"))
+    if kind not in ("piece", "needs_id", "failed") or not key:
+        return jsonify(error="Nothing to delete."), 400
+    with lock:
+        if any(j.get("name") == key and j["status"] in ("queued", "working") for j in jobs.values()):
+            return jsonify(error=f"{key} is being worked on right now. Delete it once it's finished."), 409
+    with _trash_lock:
+        files = _files_for(kind, key)
+        if not files:
+            return jsonify(error=f"{key} is already gone."), 404
+        tid = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
+        dest = TRASH_DIR / tid
+        dest.mkdir(parents=True)
+        moved = []
+        for i, p in enumerate(files):
+            to = dest / f"{i}-{p.name}"
+            jp._retry_fs(os.replace, str(p), str(to))
+            moved.append({"from": p.relative_to(jp.BASE_DIR).as_posix(), "to": to.name})
+        (dest / "manifest.json").write_text(json.dumps(
+            {"kind": kind, "key": key, "deleted": time.time(), "files": moved}, indent=1), encoding="utf-8")
+    if kind == "piece" and DETAILS_DIR.exists():
+        for d in DETAILS_DIR.glob(f"{key}.*.jpg"):
+            d.unlink(missing_ok=True)
+    return jsonify(trash=tid, count=len(moved))
+
+
+@app.post("/api/undelete")
+def api_undelete():
+    tid = _safe_key((request.json or {}).get("trash"))
+    d = TRASH_DIR / (tid or "")
+    if not tid or not (d / "manifest.json").is_file():
+        return jsonify(error="That delete can no longer be undone."), 404
+    with _trash_lock:
+        m = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+        targets = [(d / f["to"], jp.BASE_DIR / f["from"]) for f in m["files"]]
+        clash = next((t for s, t in targets if t.exists()), None)
+        if clash:
+            return jsonify(error=f"Can't restore: {clash.relative_to(jp.BASE_DIR).as_posix()} "
+                                 "exists again (a new photo with the same name)."), 409
+        for src, to in targets:
+            to.parent.mkdir(parents=True, exist_ok=True)
+            jp._retry_fs(os.replace, str(src), str(to))
+        (d / "manifest.json").unlink()
+        d.rmdir()
+    return jsonify(key=m["key"], kind=m["kind"])
+
+
 @app.get("/api/download-all")
 def api_download_all():
     """ZIP of every finished photo, named by QR ID. ?details=1 puts the ID and
@@ -711,6 +805,7 @@ def main():
     jp.INPUT_DIR.mkdir(exist_ok=True)
     for leftover in jp.INPUT_DIR.glob(".*.uploading"):
         leftover.unlink(missing_ok=True)
+    purge_trash()
     threading.Thread(target=scanner, daemon=True).start()
     url = f"http://{HOST}:{PORT}"
     if PRODUCTION and not PASSWORD:

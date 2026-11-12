@@ -5,6 +5,7 @@
 input/
 output/
 prepared/
+trash/
 .cache/
 log.csv
 

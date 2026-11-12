@@ -160,6 +160,9 @@ html, body { overflow-x: clip; }
 .btn.small { height: 32px; padding: 0 13px; font-size: 13px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn svg { width: 16px; height: 16px; }
+.btn.danger { color: var(--muted); border-color: var(--line); background: transparent; }
+.btn.danger:hover { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 60%, transparent); }
+.btn.danger.armed, .btn.danger.armed:hover { background: var(--bad); border-color: var(--bad); color: #fff; }
 
 /* ---------- tray + ledger ---------- */
 .bench-top { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(280px, 1fr); gap: 22px; }
@@ -385,6 +388,9 @@ html, body { overflow-x: clip; }
   padding: 12px 16px; border-radius: var(--r-sm); background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--bad) 28%, var(--line));
 }
+.failed-row .acts, .card-del { display: flex; gap: 8px; justify-content: flex-end; }
+.card-del { border-top: 1px solid var(--line); padding-top: 12px; }
+.lb-delete { border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 6px; }
 .failed-row b { font: 500 14px var(--mono); }
 .failed-row p { margin: 2px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 
@@ -562,6 +568,13 @@ html, body { overflow-x: clip; }
   animation: rise .25s ease-out both;
 }
 .toast.err { background: var(--bad); color: #fff; }
+.toast { display: flex; align-items: center; gap: 14px; }
+.toast button {
+  flex: none; margin-left: auto; height: 30px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--bg) 45%, transparent); background: transparent; color: inherit;
+  font: 600 13px var(--body);
+}
+.toast button:hover { background: color-mix(in srgb, var(--bg) 16%, transparent); }
 
 @keyframes rise { from { opacity: .001; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
@@ -763,6 +776,10 @@ html, body { overflow-x: clip; }
         <button class="btn" type="button" id="lb-redo">Regenerate</button>
       </div>
       <p class="lb-note">The current image moves to <span class="mono">output/old</span>, so nothing is lost.</p>
+      <div class="lb-delete">
+        <button class="btn danger" type="button" id="lb-delete" data-label="Delete piece"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.8h5V7M6.5 7l.9 12.2h9.2L17.5 7M10.2 10.5v5.5M13.8 10.5v5.5"/></svg><span>Delete piece</span></button>
+        <p class="lb-note">Removes the retouched photo and your original. You can undo it, and it stays in <span class="mono">trash/</span> for 30 days.</p>
+      </div>
     </div>
   </aside>
   <button class="lb-close" type="button" id="lb-close" aria-label="Close">
@@ -826,12 +843,56 @@ html, body { overflow-x: clip; }
     if (!r.ok) { const err = new Error(data.error || `Something went wrong (${r.status}).`); err.status = r.status; err.data = data; throw err; }
     return data;
   }
-  function toast(msg, isErr) {
+  /* action: { label, fn } adds a button (e.g. Undo) and keeps the toast up longer */
+  function toast(msg, isErr, action) {
     const el = document.createElement("div");
     el.className = "toast" + (isErr ? " err" : "");
-    el.textContent = msg;
+    const t = document.createElement("span");
+    t.textContent = msg;
+    el.appendChild(t);
+    if (action) {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = action.label;
+      b.addEventListener("click", () => { el.remove(); action.fn(); }, { once: true });
+      el.appendChild(b);
+    }
     $("#toasts").appendChild(el);
-    setTimeout(() => el.remove(), isErr ? 6500 : 3800);
+    setTimeout(() => el.remove(), action ? 10000 : isErr ? 6500 : 3800);
+  }
+
+  /* ---------- delete (two taps, then Undo) ---------- */
+  const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.8h5V7M6.5 7l.9 12.2h9.2L17.5 7M10.2 10.5v5.5M13.8 10.5v5.5"/></svg>';
+  function disarm(btn) {
+    clearTimeout(btn._armTimer);
+    btn.classList.remove("armed");
+    const s = btn.querySelector("span"); if (s) s.textContent = btn.dataset.label;
+  }
+  /* first tap arms the button ("Tap again to delete"), second tap within 4 s deletes */
+  function armDelete(btn, run) {
+    btn.addEventListener("click", async e => {
+      e.stopPropagation();
+      if (!btn.classList.contains("armed")) {
+        btn.classList.add("armed");
+        btn.querySelector("span").textContent = "Tap again to delete";
+        btn._armTimer = setTimeout(() => disarm(btn), 4000);
+        return;
+      }
+      disarm(btn);
+      btn.disabled = true;
+      try { await run(); } finally { btn.disabled = false; }
+    });
+  }
+  async function deleteItem(kind, key, label) {
+    try {
+      const r = await api("/api/delete", { method: "POST", body: JSON.stringify({ kind, key }) });
+      toast(`${label} deleted.`, false, { label: "Undo", fn: async () => {
+        try { await api("/api/undelete", { method: "POST", body: JSON.stringify({ trash: r.trash }) }); toast(`${label} restored.`); }
+        catch (err) { toast(err.message, true); }
+        refreshLib();
+      } });
+      await refreshLib();
+      return true;
+    } catch (err) { toast(err.message, true); return false; }
   }
   const styleLabel = k => (S.styles.find(s => s.key === k) || {}).label || (k ? k.replace(/_/g, " ") : "");
   const now = () => Date.now() + S.offset;
@@ -1072,8 +1133,10 @@ html, body { overflow-x: clip; }
     reconcile($("#failed"), lib.failed, f => f.file, f => {
       const row = document.createElement("div");
       row.className = "failed-row";
-      row.innerHTML = `<div><b></b><p></p></div><button class="btn small" type="button">Try again</button>`;
-      row.querySelector("button").addEventListener("click", async e => {
+      row.innerHTML = `<div><b></b><p></p></div><div class="acts"><button class="btn small retry" type="button">Try again</button>
+        <button class="btn small danger" type="button" data-label="Delete">${TRASH_ICON}<span>Delete</span></button></div>`;
+      armDelete(row.querySelector(".danger"), () => deleteItem("failed", row.dataset.key, row.dataset.key));
+      row.querySelector(".retry").addEventListener("click", async e => {
         e.target.disabled = true;
         try { await api("/api/retry", { method: "POST", body: JSON.stringify({ file: row.dataset.key }) }); toast(`${row.dataset.key} is back in the queue.`); refreshLib(); }
         catch (err) { toast(err.message, true); e.target.disabled = false; }
@@ -1251,6 +1314,11 @@ html, body { overflow-x: clip; }
         refreshLib();
       },
     }));
+    const del = document.createElement("div");
+    del.className = "card-del";
+    del.innerHTML = `<button class="btn small danger" type="button" data-label="Delete photo">${TRASH_ICON}<span>Delete photo</span></button>`;
+    armDelete(del.querySelector("button"), () => deleteItem("needs_id", el.dataset.key, el.dataset.key));
+    el.appendChild(del);
     return el;
   }
   function updateTagless(el, n) {
@@ -1325,6 +1393,10 @@ html, body { overflow-x: clip; }
     redo.disabled = busy || !c.has_original;
     redo.textContent = busy ? "Regenerating…" : "Regenerate";
     redo.title = c.has_original ? "" : "The original photo isn't in input/done, so this piece can't be regenerated.";
+    const del = $("#lb-delete");
+    if (del.dataset.for !== c.name) { disarm(del); del.dataset.for = c.name; }
+    del.disabled = busy;
+    del.title = c.in_odoo ? "Odoo keeps its copy of the photo; this only removes it here." : "";
   }
   function closeLb() {
     $("#lb").hidden = true; document.body.style.overflow = "";
@@ -1348,6 +1420,10 @@ html, body { overflow-x: clip; }
     if (e.target.tagName === "SELECT" || e.target.type === "range") return;
     if (e.key === "ArrowLeft") openAt(S.lbIndex - 1);
     if (e.key === "ArrowRight") openAt(S.lbIndex + 1);
+  });
+  armDelete($("#lb-delete"), async () => {
+    const c = S.lbList[S.lbIndex]; if (!c) return;
+    if (await deleteItem("piece", c.name, c.name)) closeLb();
   });
   $("#lb-redo").addEventListener("click", async () => {
     const c = S.lbList[S.lbIndex]; if (!c) return;
