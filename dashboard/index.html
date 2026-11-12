@@ -97,8 +97,9 @@ button, input, select { font: inherit; color: inherit; }
 .wordmark {
   font: italic 500 28px/1 var(--display);
   letter-spacing: .01em;
-  margin: 0;
+  margin: 0; white-space: nowrap;
 }
+.cat-tools .search { width: min(220px, 100%); }
 .wordmark b { font-style: normal; font-weight: 500; color: var(--gold); }
 .brand small {
   font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--muted);
@@ -583,6 +584,124 @@ html, body { overflow-x: clip; }
 .btn.off { opacity: .45; }
 @media (max-width: 640px) { .odoo-list .hide-sm { display: none; } .modal-card { padding: 18px; } }
 
+/* ---------- app shell: sidebar (wide) / drawer (phone) ---------- */
+.shell { min-height: 100vh; min-height: 100dvh; }
+.side {
+  background: var(--surface); border-right: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 26px; padding: 22px 14px 18px; overflow-y: auto;
+}
+.side-brand { padding: 4px 10px 0; display: grid; gap: 6px; }
+.side-brand small { font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
+.side-nav { display: grid; gap: 4px; }
+.side-nav a {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 11px;
+  color: var(--muted); text-decoration: none; font-weight: 500; font-size: 14.5px; line-height: 1.2;
+  transition: background .15s, color .15s;
+}
+.side-nav a small { display: block; font-weight: 400; font-size: 12px; color: var(--faint); margin-top: 2px; }
+.side-nav a svg { width: 20px; height: 20px; flex: none; }
+.side-nav a:hover { background: var(--raised); color: var(--fg); }
+.side-nav a[aria-current="page"] { background: var(--gold-soft); color: var(--fg); box-shadow: inset 2px 0 0 var(--gold); }
+.side-nav a[aria-current="page"] svg { color: var(--gold); }
+.side-nav .badge {
+  margin-left: auto; font: 500 11.5px var(--mono); padding: 2px 8px; border-radius: 999px;
+  background: var(--raised); color: var(--muted); border: 1px solid var(--line);
+}
+.side-nav .badge.attn { color: var(--attn); border-color: color-mix(in srgb, var(--attn) 40%, transparent); background: color-mix(in srgb, var(--attn) 10%, transparent); }
+.side-nav .badge:empty { display: none; }
+.side-foot { margin-top: auto; padding: 0 10px; font-size: 12px; color: var(--faint); }
+.view-title { margin: 0; font: 500 22px/1 var(--display); }
+.view-title em { font-style: italic; color: var(--gold); }
+.menu-btn { flex: none; }
+.off-view { display: none !important; }
+@media (min-width: 961px) {
+  .shell { display: grid; grid-template-columns: 252px minmax(0, 1fr); }
+  .side { position: sticky; top: 0; height: 100vh; height: 100dvh; }
+  .menu-btn, .top .brand, .side-scrim, .side-close { display: none !important; }
+}
+@media (max-width: 960px) {
+  .side {
+    position: fixed; z-index: 45; top: 0; bottom: 0; left: 0; width: min(300px, 86vw);
+    padding-top: max(22px, env(safe-area-inset-top, 0px)); padding-left: max(14px, env(safe-area-inset-left, 0px));
+    transform: translateX(-104%); transition: transform .28s cubic-bezier(.2, .7, .2, 1); box-shadow: var(--shadow);
+    visibility: hidden;
+  }
+  .shell.nav-open .side { transform: none; visibility: visible; }
+  .side-scrim { position: fixed; inset: 0; z-index: 44; background: rgba(8, 9, 12, .45); animation: fade .2s ease-out; }
+  .view-title { display: none; }
+  .side-brand { grid-template-columns: 1fr auto; align-items: start; }
+}
+.page { min-width: 0; }
+
+/* ---------- catalogue ---------- */
+.lede { margin: -8px 0 18px; font-size: 14.5px; color: var(--muted); max-width: 70ch; }
+.cat-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+.cat-panel {
+  position: sticky; top: 86px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r);
+  padding: 20px; display: grid; gap: 16px; box-shadow: var(--shadow);
+}
+.cat-panel .eyebrow { margin: 0; }
+.cat-panel label.field-l { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.cat-panel input[type="text"] {
+  height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--raised); min-width: 0;
+}
+.cat-panel input[type="text"]:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+.per-page { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.per-page button {
+  display: grid; justify-items: center; gap: 5px; padding: 8px 0 6px; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--line-strong); background: var(--raised); font: 500 12px var(--mono); color: var(--muted);
+}
+.per-page button i { display: grid; gap: 2px; width: 22px; height: 28px; }
+.per-page button i b { background: currentColor; opacity: .5; border-radius: 1.5px; }
+.per-page button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); background: var(--gold-soft); }
+.per-page button[aria-pressed="true"] i b { opacity: .9; }
+.cat-opts { display: grid; gap: 10px; }
+.cat-sum { margin: 0; font-size: 14px; color: var(--muted); }
+.cat-sum b { color: var(--fg); font: 500 15px var(--mono); }
+.cat-panel .btn.primary { width: 100%; height: 44px; }
+.cat-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
+.cat-tools .grow { flex: 1; }
+.seg { display: inline-grid; grid-auto-flow: column; gap: 2px; padding: 3px; border-radius: 999px; background: var(--sunken); border: 1px solid var(--line); }
+.seg button { height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; cursor: pointer; font: 500 13px var(--body); color: var(--muted); white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--fg); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.cat-tools select { height: 38px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); padding: 0 12px; font-size: 13px; }
+.cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 14px; }
+.cat-item {
+  position: relative; display: grid; gap: 7px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; min-width: 0;
+}
+.cat-item .ph { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--sunken); outline: 2px solid transparent; outline-offset: 2px; transition: outline-color .15s; }
+.cat-item .ph img { width: 100%; height: 100%; object-fit: cover; }
+.cat-item .tick {
+  position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(255, 255, 255, .85); border: 1.5px solid rgba(20, 24, 34, .25); color: transparent; transition: background .15s, color .15s;
+}
+.cat-item .tick svg { width: 14px; height: 14px; }
+.cat-item .num {
+  position: absolute; top: 8px; left: 8px; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px;
+  display: none; place-items: center; background: rgba(10, 11, 14, .7); color: #f3e7cf; font: 500 11.5px var(--mono);
+}
+.cat-item[aria-pressed="true"] .ph { outline-color: var(--gold); }
+.cat-item[aria-pressed="true"] .tick { background: var(--gold); border-color: var(--gold); color: var(--on-gold); }
+.cat-item[aria-pressed="true"] .num { display: grid; }
+.cat-item .nm { font: 500 13px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-item .nm.soft { font-family: var(--body); color: var(--muted); }
+.cat-item .sub { font: 11.5px var(--mono); color: var(--faint); margin-top: -4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-item .flag { font: 600 10px var(--body); letter-spacing: .1em; text-transform: uppercase; color: var(--attn); }
+.cat-bar { display: none; }
+@media (max-width: 1080px) {
+  .cat-layout { grid-template-columns: minmax(0, 1fr); }
+  .cat-panel { position: static; order: -1; box-shadow: none; }
+  .cat-panel .make-wide { display: none; }
+  .cat-bar {
+    display: flex; align-items: center; gap: 12px; position: sticky; bottom: 0; z-index: 15; margin: 18px -4px 0;
+    padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px)); border-radius: 14px 14px 0 0;
+    background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--line); box-shadow: 0 -8px 24px rgba(0, 0, 0, .08);
+  }
+  .cat-bar p { margin: 0; flex: 1; font-size: 13.5px; color: var(--muted); }
+  .cat-bar p b { color: var(--fg); font-family: var(--mono); }
+}
+
 /* ---------- toast ---------- */
 .toasts {
   position: fixed; z-index: 60; display: grid; gap: 8px;
@@ -616,9 +735,34 @@ html, body { overflow-x: clip; }
 </style>
 </head>
 <body>
+<div class="shell" id="shell">
+<aside class="side" id="side" aria-label="Sections">
+  <div class="side-brand">
+    <div>
+      <p class="wordmark">Atelier <b>&#9670;</b></p>
+      <small>Product photography</small>
+    </div>
+    <button class="icon-btn side-close" type="button" id="side-close" aria-label="Close menu">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <nav class="side-nav" aria-label="Sections">
+    <a href="#studio" data-view="studio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15.5h16M6.5 15.5 8 9h8l1.5 6.5M9.5 9V6.5h5V9M7 15.5V19M17 15.5V19"/></svg><span>Studio<small>Upload and progress</small></span><span class="badge" id="nb-studio"></span></a>
+    <a href="#collection" data-view="collection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg><span>Collection<small>Finished pieces</small></span><span class="badge" id="nb-collection"></span></a>
+    <a href="#noqr" data-view="noqr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/><path d="M8.5 15.5 15.5 8.5"/></svg><span>No QR<small>Photos without a tag</small></span><span class="badge" id="nb-noqr"></span></a>
+    <a href="#catalogue" data-view="catalogue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7.5L19 8v12.5H7z"/><path d="M14.5 3.5V8H19M10 12.5h6M10 16h6"/><path d="M4.5 6.5v15H15"/></svg><span>Catalogue PDF<small>Share designs</small></span><span class="badge" id="nb-catalogue"></span></a>
+  </nav>
+  <div class="side-foot" id="side-foot"></div>
+</aside>
+<div class="side-scrim" id="side-scrim" hidden></div>
+<div class="page">
 
 <header class="top">
   <div class="wrap">
+    <button class="icon-btn menu-btn" type="button" id="menu-btn" aria-label="Open menu" aria-controls="side" aria-expanded="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+    </button>
+    <h2 class="view-title" id="view-title"></h2>
     <div class="brand">
       <h1 class="wordmark">Atelier <b>&#9670;</b></h1>
       <small>Product photography</small>
@@ -645,7 +789,7 @@ html, body { overflow-x: clip; }
 <main class="wrap">
 
   <!-- tray + ledger -->
-  <section class="bench-top" aria-label="Upload and summary">
+  <section class="bench-top" aria-label="Upload and summary" data-view="studio">
     <div class="tray">
       <div class="drop" id="drop" role="button" tabindex="0" aria-describedby="drop-desc">
         <div>
@@ -704,7 +848,7 @@ html, body { overflow-x: clip; }
   </section>
 
   <!-- live bench -->
-  <section aria-labelledby="bench-h">
+  <section aria-labelledby="bench-h" data-view="studio">
     <div class="sec-head">
       <h2 id="bench-h">On the <em>bench</em></h2>
       <span class="count" id="bench-count"></span>
@@ -717,7 +861,7 @@ html, body { overflow-x: clip; }
   </section>
 
   <!-- awaiting tag -->
-  <section aria-labelledby="needs-h" id="needs-sec" hidden>
+  <section aria-labelledby="needs-h" id="needs-sec" data-view="noqr">
     <div class="sec-head">
       <h2 id="needs-h">Awaiting a <em>tag</em></h2>
       <span class="count" id="needs-count"></span>
@@ -729,10 +873,12 @@ html, body { overflow-x: clip; }
       details: <b>Export to Odoo</b> then creates it, Odoo gives it a barcode, and the photo is renamed to match.
     </p>
     <div class="tagless-grid" id="needs"></div>
+    <div class="empty" id="needs-empty" hidden><b>Every photo has its tag.</b> Photos where no QR code
+      could be read show up here, so you can add the tag or save them as new products.</div>
   </section>
 
   <!-- failed -->
-  <section aria-labelledby="failed-h" id="failed-sec" hidden>
+  <section aria-labelledby="failed-h" id="failed-sec" data-view="studio" hidden>
     <div class="sec-head">
       <h2 id="failed-h">Need <em>attention</em></h2>
       <span class="count" id="failed-count"></span>
@@ -741,7 +887,7 @@ html, body { overflow-x: clip; }
   </section>
 
   <!-- collection -->
-  <section aria-labelledby="coll-h">
+  <section aria-labelledby="coll-h" data-view="collection">
     <div class="sec-head">
       <h2 id="coll-h">The <em>collection</em></h2>
       <span class="count" id="coll-count"></span>
@@ -753,6 +899,60 @@ html, body { overflow-x: clip; }
     </div>
     <div class="grid" id="grid"></div>
     <div class="empty" id="grid-empty" hidden><b>No finished pieces yet.</b> Retouched photographs collect here, named by their QR ID.</div>
+  </section>
+
+  <!-- catalogue -->
+  <section aria-labelledby="cat-h" id="cat-sec" data-view="catalogue">
+    <div class="sec-head">
+      <h2 id="cat-h">Make a <em>catalogue</em></h2>
+      <span class="count" id="cat-count"></span>
+    </div>
+    <p class="lede">Choose designs, with or without a QR, and download them as an A4 PDF to send or print.
+      Each design is numbered in the order shown, with its ID and weights underneath.</p>
+    <div class="cat-layout">
+      <div class="cat-main">
+        <div class="cat-tools">
+          <div class="seg" id="cat-filter" role="group" aria-label="Show">
+            <button type="button" data-f="all" aria-pressed="true">All</button>
+            <button type="button" data-f="qr" aria-pressed="false">With QR</button>
+            <button type="button" data-f="noqr" aria-pressed="false">No QR</button>
+          </div>
+          <label for="cat-search" class="eyebrow" style="position:absolute;left:-9999px">Search designs</label>
+          <input id="cat-search" class="search" type="search" placeholder="Search ID" autocomplete="off">
+          <label for="cat-sort" class="eyebrow" style="position:absolute;left:-9999px">Order</label>
+          <select id="cat-sort"><option value="new">Newest first</option><option value="id">By ID</option></select>
+          <div class="grow"></div>
+          <button class="btn small" type="button" id="cat-all">Select shown</button>
+          <button class="btn small" type="button" id="cat-none">Clear</button>
+        </div>
+        <div class="cat-grid" id="cat-grid"></div>
+        <div class="empty" id="cat-empty" hidden><b>No designs yet.</b> Retouched photographs appear here once they're finished.</div>
+        <div class="cat-bar" id="cat-bar"><p><b id="cat-bar-n">0</b> selected</p><button class="btn primary cat-make" type="button">Create PDF</button></div>
+      </div>
+      <aside class="cat-panel" aria-label="PDF options">
+        <p class="eyebrow">Your PDF</p>
+        <label class="field-l" for="cat-title">Title on each page
+          <input type="text" id="cat-title" placeholder="Collection" maxlength="60" autocomplete="off">
+        </label>
+        <div class="field-l" style="display:grid;gap:6px;font-size:13px;color:var(--muted)">Designs per page
+          <div class="per-page" id="per-page" role="group" aria-label="Designs per page">
+            <button type="button" data-n="1" aria-pressed="false" aria-label="1 per page"><i style="grid-template-columns:repeat(1,1fr);grid-template-rows:repeat(1,1fr)"><b></b></i>1</button>
+            <button type="button" data-n="2" aria-pressed="false" aria-label="2 per page"><i style="grid-template-columns:repeat(1,1fr);grid-template-rows:repeat(2,1fr)"><b></b><b></b></i>2</button>
+            <button type="button" data-n="4" aria-pressed="false" aria-label="4 per page"><i style="grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(2,1fr)"><b></b><b></b><b></b><b></b></i>4</button>
+            <button type="button" data-n="6" aria-pressed="false" aria-label="6 per page"><i style="grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(3,1fr)"><b></b><b></b><b></b><b></b><b></b><b></b></i>6</button>
+            <button type="button" data-n="9" aria-pressed="false" aria-label="9 per page"><i style="grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr)"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></i>9</button>
+            <button type="button" data-n="12" aria-pressed="false" aria-label="12 per page"><i style="grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(4,1fr)"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></i>12</button>
+          </div>
+        </div>
+        <div class="cat-opts">
+          <label class="switch" for="cat-numbered"><input type="checkbox" id="cat-numbered" checked><span class="track" aria-hidden="true"></span><span>Number each design</span></label>
+          <label class="switch" for="cat-ids"><input type="checkbox" id="cat-ids" checked><span class="track" aria-hidden="true"></span><span>Show the ID</span></label>
+          <label class="switch" for="cat-weights"><input type="checkbox" id="cat-weights" checked><span class="track" aria-hidden="true"></span><span>Show the weights</span></label>
+        </div>
+        <p class="cat-sum" id="cat-sum">No designs selected</p>
+        <button class="btn primary cat-make make-wide" type="button">Create PDF</button>
+      </aside>
+    </div>
   </section>
 </main>
 
@@ -847,6 +1047,9 @@ html, body { overflow-x: clip; }
     </div>
   </div>
 </div>
+
+</div><!-- .page -->
+</div><!-- .shell -->
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
@@ -966,6 +1169,7 @@ html, body { overflow-x: clip; }
     $("#key-banner").hidden = !!st.api_ready;
     $("#logout-btn").hidden = !st.auth_enabled;
     $("#model-meta").textContent = `${st.model} · ${st.image_size} · 1:1`;
+    $("#side-foot").textContent = `${st.model} · ${st.image_size}`;
   }
 
   /* ---------- styles ---------- */
@@ -1087,6 +1291,7 @@ html, body { overflow-x: clip; }
         const b = document.createElement("button");
         b.className = "btn small"; b.type = "button"; b.textContent = "Add QR ID";
         b.addEventListener("click", () => {
+          setView("noqr");
           const card = $(`#needs [data-key="${CSS.escape(job.name)}"]`);
           if (card) { card.scrollIntoView({ behavior: "smooth", block: "center" }); card.querySelector("input")?.focus({ preventScroll: true }); }
         });
@@ -1108,6 +1313,7 @@ html, body { overflow-x: clip; }
     setLedger("finished", st.counts.collection);
     setLedger("needs", st.counts.needs_id);
     setLedger("failed", st.counts.failed);
+    setNav(st, working, queued);
     tick();
   }
   function tick() {
@@ -1156,7 +1362,7 @@ html, body { overflow-x: clip; }
     $("#zip-btn").toggleAttribute("aria-disabled", !lib.collection.length);
 
     // awaiting tag
-    $("#needs-sec").hidden = !lib.needs_id.length;
+    $("#needs-empty").hidden = lib.needs_id.length > 0;
     $("#needs-count").textContent = lib.needs_id.length ? `${lib.needs_id.length} waiting` : "";
     reconcile($("#needs"), lib.needs_id, n => n.stem, createTagless, updateTagless);
 
@@ -1178,6 +1384,7 @@ html, body { overflow-x: clip; }
     }, (el, f) => { el.querySelector("b").textContent = f.file; el.querySelector("p").textContent = f.error; });
 
     if (!$("#lb").hidden) refreshLightbox();
+    renderCatalogue();
   }
 
   /* ---------- tag details form (scan / paste / type) ---------- */
@@ -1617,7 +1824,7 @@ html, body { overflow-x: clip; }
       await api("/api/redo", { method: "POST", body: JSON.stringify({ name: c.name, style }) });
       toast(`Regenerating ${c.name} in ${styleLabel(style)}. Follow it on the bench.`);
       closeLb();
-      $("#bench-h").scrollIntoView({ behavior: "smooth", block: "start" });
+      setView("studio");
     } catch (err) { toast(err.message, true); $("#lb-redo").disabled = false; }
   });
 
@@ -1734,6 +1941,196 @@ html, body { overflow-x: clip; }
     if (failed) toast(`${failed} upload${failed > 1 ? "s" : ""} failed. Check your connection and try those again.`, true);
   }
 
+  /* ---------- views (sidebar on wide screens, drawer on phones) ---------- */
+  const VIEWS = {
+    studio: ["The <em>studio</em>", "Studio"],
+    collection: ["The <em>collection</em>", "Collection"],
+    noqr: ["No <em>QR</em>", "No QR"],
+    catalogue: ["Catalogue <em>PDF</em>", "Catalogue PDF"],
+  };
+  let view = null;
+  function setView(v, opts = {}) {
+    if (!VIEWS[v]) v = "studio";
+    const changed = v !== view;
+    view = v;
+    document.querySelectorAll("main > [data-view]").forEach(el => el.classList.toggle("off-view", el.dataset.view !== v));
+    document.querySelectorAll(".side-nav a").forEach(a => {
+      if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+    $("#view-title").innerHTML = VIEWS[v][0];
+    document.title = `${VIEWS[v][1]} · Atelier`;
+    if (!opts.fromHash && location.hash !== "#" + v) history.pushState(null, "", "#" + v);
+    try { localStorage.setItem("atelier-view", v); } catch (e) {}
+    closeNav();
+    if (changed && !opts.keepScroll) window.scrollTo(0, 0);
+    if (v === "catalogue") renderCatalogue();
+  }
+  window.addEventListener("popstate", () => setView(location.hash.slice(1), { fromHash: true }));
+  document.querySelectorAll(".side-nav a").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault(); setView(a.dataset.view);
+  }));
+  function openNav() {
+    $("#shell").classList.add("nav-open"); $("#side-scrim").hidden = false;
+    $("#menu-btn").setAttribute("aria-expanded", "true");
+    document.body.style.overflow = "hidden";
+    ($(".side-nav a[aria-current]") || $(".side-nav a")).focus({ preventScroll: true });
+  }
+  function closeNav() {
+    if (!$("#shell").classList.contains("nav-open")) return;
+    $("#shell").classList.remove("nav-open"); $("#side-scrim").hidden = true;
+    $("#menu-btn").setAttribute("aria-expanded", "false");
+    if ($("#lb").hidden && $("#odoo-modal").hidden) document.body.style.overflow = "";
+  }
+  $("#menu-btn").addEventListener("click", openNav);
+  $("#side-close").addEventListener("click", () => { closeNav(); $("#menu-btn").focus(); });
+  $("#side-scrim").addEventListener("click", closeNav);
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#shell").classList.contains("nav-open")) { closeNav(); $("#menu-btn").focus(); } });
+  matchMedia("(min-width: 961px)").addEventListener("change", closeNav);
+
+  function setNav(st, working, queued) {
+    const busy = working + queued, failed = st.counts.failed;
+    const nb = $("#nb-studio");
+    nb.textContent = busy ? String(busy) : failed ? "!" : "";
+    nb.classList.toggle("attn", !busy && failed > 0);
+    nb.title = failed ? `${failed} need attention` : "";
+    $("#nb-collection").textContent = st.counts.collection || "";
+    $("#nb-noqr").textContent = st.counts.needs_id || "";
+    $("#nb-noqr").classList.add("attn");
+    $("#nb-catalogue").textContent = cat.sel.size || "";
+  }
+
+  /* ---------- catalogue PDF ---------- */
+  const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+  const cat = { sel: new Set(), filter: "all", q: "", sort: "new", per: 4 };
+  try {
+    const o = JSON.parse(localStorage.getItem("atelier-catalogue") || "{}");
+    if ([1, 2, 4, 6, 9, 12].includes(o.per)) cat.per = o.per;
+    if (o.sort === "id") cat.sort = "id";
+    if (typeof o.title === "string") $("#cat-title").value = o.title;
+    ["numbered", "ids", "weights"].forEach(k => { if (typeof o[k] === "boolean") $("#cat-" + k).checked = o[k]; });
+  } catch (e) {}
+  $("#cat-sort").value = cat.sort;
+  function saveCat() {
+    try {
+      localStorage.setItem("atelier-catalogue", JSON.stringify({
+        per: cat.per, sort: cat.sort, title: $("#cat-title").value,
+        numbered: $("#cat-numbered").checked, ids: $("#cat-ids").checked, weights: $("#cat-weights").checked,
+      }));
+    } catch (e) {}
+  }
+  const npLabel = np => {
+    let l = np.category || "New product";
+    if (np.subcategory && l.length + np.subcategory.length <= 22) l += ` · ${np.subcategory}`;
+    return l;
+  };
+  function npWeights(np) {
+    const w = { ...(np.weights || {}) };
+    if (w.GWT) w.NWT = (parseFloat(w.GWT) - ["SWT", "SOL", "CL"].reduce((a, k) => a + (parseFloat(w[k]) || 0), 0)).toFixed(3);
+    return w;
+  }
+  function catItems() {
+    if (!S.lib) return [];
+    const all = S.lib.collection.map(c => ({ key: "piece:" + c.name, kind: "piece", id: c.name, name: c.name,
+      url: c.url, mtime: c.mtime, weights: c.weights || {}, qr: true }))
+      .concat(S.lib.needs_id.map(n => ({ key: "no_qr:" + n.stem, kind: "no_qr", id: n.stem,
+        name: n.new_product ? npLabel(n.new_product) : null, url: n.url, mtime: n.mtime,
+        weights: n.new_product ? npWeights(n.new_product) : {}, qr: false })));
+    all.sort(cat.sort === "id"
+      ? (a, b) => (a.qr === b.qr ? 0 : a.qr ? -1 : 1) || (a.name || a.id).localeCompare(b.name || b.id, undefined, { numeric: true })
+      : (a, b) => b.mtime - a.mtime);
+    return all;
+  }
+  function catShown(all) {
+    const q = cat.q.trim().toLowerCase();
+    return all.filter(i => (cat.filter === "all" || (cat.filter === "qr") === i.qr)
+      && (!q || i.id.toLowerCase().includes(q) || (i.name || "").toLowerCase().includes(q)));
+  }
+  function renderCatalogue() {
+    if (view !== "catalogue" || !S.lib) { if (S.lib) pruneCat(); return; }
+    const all = catItems();
+    pruneCat(all);
+    const numbers = new Map();
+    all.forEach(i => { if (cat.sel.has(i.key)) numbers.set(i.key, numbers.size + 1); });
+    const shown = catShown(all);
+    reconcile($("#cat-grid"), shown, i => i.key, i => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "cat-item";
+      b.innerHTML = `<span class="ph"><img alt="" loading="lazy"><span class="num"></span><span class="tick">${CHECK}</span></span>
+        <span class="nm"></span><span class="sub"></span>`;
+      b.addEventListener("click", () => {
+        const k = b.dataset.key;
+        cat.sel.has(k) ? cat.sel.delete(k) : cat.sel.add(k);
+        renderCatalogue();
+      });
+      return b;
+    }, (el, i) => {
+      setImg(el.querySelector("img"), i.url);
+      el.querySelector("img").alt = i.name || `Photo ${i.id} (no QR)`;
+      const on = cat.sel.has(i.key);
+      el.setAttribute("aria-pressed", String(on));
+      el.querySelector(".num").textContent = on ? String(numbers.get(i.key)).padStart(2, "0") : "";
+      const nm = el.querySelector(".nm");
+      nm.textContent = i.name || i.id;
+      nm.classList.toggle("soft", !i.name);
+      const w = i.weights;
+      const sub = [w.GWT ? `GWT ${w.GWT}` : "", w.NWT ? `NWT ${w.NWT}` : ""].filter(Boolean).join(" · ");
+      el.querySelector(".sub").innerHTML = (i.qr ? "" : `<span class="flag">No QR</span> `) + esc(sub || (i.qr ? "" : "no details yet"));
+    });
+    // keep the DOM order in step with the chosen order
+    shown.forEach(i => { const el = $(`#cat-grid [data-key="${CSS.escape(i.key)}"]`); if (el) $("#cat-grid").appendChild(el); });
+    const n = cat.sel.size, pages = Math.ceil(n / cat.per);
+    $("#cat-count").textContent = all.length ? `${shown.length} of ${all.length}` : "";
+    $("#cat-empty").hidden = shown.length > 0;
+    if (!shown.length && all.length) $("#cat-empty").innerHTML = "<b>Nothing matches.</b> Try another filter or search.";
+    $("#cat-sum").innerHTML = n ? `<b>${n}</b> design${n > 1 ? "s" : ""} · <b>${pages}</b> page${pages > 1 ? "s" : ""}` : "No designs selected";
+    $("#cat-bar-n").textContent = n;
+    $("#nb-catalogue").textContent = n || "";
+    document.querySelectorAll(".cat-make").forEach(b => { if (!b.dataset.busy) b.disabled = !n; });
+    document.querySelectorAll("#per-page button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.n === cat.per)));
+  }
+  function pruneCat(all) {
+    const keys = new Set((all || catItems()).map(i => i.key));
+    [...cat.sel].forEach(k => { if (!keys.has(k)) cat.sel.delete(k); });
+  }
+  document.querySelectorAll("#cat-filter button").forEach(b => b.addEventListener("click", () => {
+    cat.filter = b.dataset.f;
+    document.querySelectorAll("#cat-filter button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    renderCatalogue();
+  }));
+  $("#cat-search").addEventListener("input", e => { cat.q = e.target.value; renderCatalogue(); });
+  $("#cat-sort").addEventListener("change", e => { cat.sort = e.target.value; saveCat(); renderCatalogue(); });
+  $("#cat-all").addEventListener("click", () => { catShown(catItems()).forEach(i => cat.sel.add(i.key)); renderCatalogue(); });
+  $("#cat-none").addEventListener("click", () => { cat.sel.clear(); renderCatalogue(); });
+  document.querySelectorAll("#per-page button").forEach(b => b.addEventListener("click", () => {
+    cat.per = +b.dataset.n; saveCat(); renderCatalogue();
+  }));
+  ["cat-title", "cat-numbered", "cat-ids", "cat-weights"].forEach(id => $("#" + id).addEventListener("change", saveCat));
+  async function makePdf() {
+    const items = catItems().filter(i => cat.sel.has(i.key)).map(i => ({ kind: i.kind, key: i.id }));
+    if (!items.length) { toast("Choose at least one design first."); return; }
+    const btns = document.querySelectorAll(".cat-make");
+    btns.forEach(b => { b.disabled = true; b.dataset.busy = "1"; b.textContent = "Making PDF…"; });
+    try {
+      const r = await fetch("/api/catalogue", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items, per_page: cat.per, title: $("#cat-title").value,
+          numbered: $("#cat-numbered").checked, show_ids: $("#cat-ids").checked, show_weights: $("#cat-weights").checked }),
+      });
+      if (r.status === 401) { location.href = "/login"; return; }
+      if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || `The PDF couldn't be made (${r.status}).`); }
+      const blob = await r.blob();
+      const m = /filename="?([^";]+)"?/.exec(r.headers.get("Content-Disposition") || "");
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = m ? m[1] : "catalogue.pdf";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      toast(`PDF ready: ${items.length} design${items.length > 1 ? "s" : ""}.`);
+    } catch (err) { toast(err.message, true); }
+    finally { btns.forEach(b => { delete b.dataset.busy; b.textContent = "Create PDF"; b.disabled = !cat.sel.size; }); }
+  }
+  document.querySelectorAll(".cat-make").forEach(b => b.addEventListener("click", makePdf));
+
   /* ---------- polling ---------- */
   let timer = null;
   async function poll(once) {
@@ -1755,6 +2152,8 @@ html, body { overflow-x: clip; }
     } catch (e) { setConn(false); }
     timer = setTimeout(poll, 1500);
   }
+  history.replaceState(null, "", "#" + (VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : (() => { try { return localStorage.getItem("atelier-view"); } catch (e) { return null; } })() || "studio"));
+  setView(location.hash.slice(1), { fromHash: true, keepScroll: true });
   poll();
 })();
 </script>

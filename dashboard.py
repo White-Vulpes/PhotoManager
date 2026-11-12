@@ -43,6 +43,7 @@ try:                                    # iPhone photos (HEIC) for "Scan tag"
 except ImportError:
     pass
 
+import catalogue
 import details as det
 import jewel_photos as jp
 import odoo_link
@@ -441,6 +442,15 @@ def new_product_label(np: dict) -> str:
     return label
 
 
+def new_product_weights(np: dict) -> dict:
+    """The weights entered for a new product, with the net weight worked out."""
+    w = dict(np.get("weights") or {})
+    if w.get("GWT"):
+        less = sum(float(w[k]) for k in NEW_WEIGHT_KEYS[1:] if w.get(k))
+        w["NWT"] = f"{float(w['GWT']) - less:.3f}"
+    return w
+
+
 def no_qr_details_file(stem: str) -> Path | None:
     """'With details' version of a no-QR photo saved as a new product: its
     category and the weights entered for it."""
@@ -449,10 +459,7 @@ def no_qr_details_file(stem: str) -> Path | None:
     np = load_new_products().get(stem) if stem else None
     if not src or not src.is_file() or not np:
         return None
-    w = dict(np.get("weights") or {})
-    if w.get("GWT"):
-        less = sum(float(w[k]) for k in NEW_WEIGHT_KEYS[1:] if w.get(k))
-        w["NWT"] = f"{float(w['GWT']) - less:.3f}"
+    w = new_product_weights(np)
     full = "/".join(["new"] + [f"{k}-{w[k]}" for k in ("GWT", "NWT", "SWT", "SOL", "CL") if w.get(k)])
     return _render_details(src, f"no_qr~{stem}", new_product_label(np), full)
 
@@ -883,6 +890,53 @@ def api_undelete():
         (d / "manifest.json").unlink()
         d.rmdir()
     return jsonify(key=m["key"], kind=m["kind"])
+
+
+@app.post("/api/catalogue")
+def api_catalogue():
+    """A PDF of the chosen designs (finished pieces and photos with no QR), several
+    to a page, each with its number, ID and weights."""
+    body = request.json or {}
+    picks = body.get("items") or []
+    if not isinstance(picks, list) or not picks:
+        return jsonify(error="Choose at least one design."), 400
+    if len(picks) > 500:
+        return jsonify(error="That's more than 500 designs. Make a few smaller catalogues."), 400
+    try:
+        per_page = int(body.get("per_page") or 4)
+    except (TypeError, ValueError):
+        per_page = 0
+    if per_page not in catalogue.LAYOUTS:
+        return jsonify(error="Choose how many designs go on a page."), 400
+    pieces = [_safe_key(i.get("key")) for i in picks if i.get("kind") == "piece"]
+    texts = tag_texts([k for k in pieces if k])
+    new = load_new_products()
+    items = []
+    for i in picks:
+        key = _safe_key(i.get("key"))
+        if not key:
+            continue
+        if i.get("kind") == "piece":
+            src = jp.OUTPUT_DIR / f"{key}.jpg"
+            if src.is_file():
+                items.append({"path": src, "label": key, "weights": _parse_qr(texts.get(key, (None,))[0])})
+        elif i.get("kind") == "no_qr":
+            src = jp.NO_QR_OUTPUT_DIR / f"{key}.jpg"
+            if src.is_file():
+                np = new.get(key)
+                items.append({"path": src, "label": new_product_label(np) if np else None,
+                              "weights": new_product_weights(np) if np else {}})
+    if not items:
+        return jsonify(error="None of those photos are there any more."), 404
+    title = str(body.get("title") or "").strip()[:60]
+    pdf = catalogue.build(items, per_page=per_page, title=title,
+                          show_ids=body.get("show_ids", True) is not False,
+                          show_weights=body.get("show_weights", True) is not False,
+                          numbered=body.get("numbered", True) is not False)
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "catalogue"
+    stamp = datetime.now().strftime("%Y-%m-%d")
+    return send_file(io.BytesIO(pdf), mimetype="application/pdf", as_attachment=True,
+                     download_name=f"{slug}-{stamp}.pdf")
 
 
 @app.get("/api/download-all")

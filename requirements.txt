@@ -7,3 +7,4 @@ flask
 waitress
 pillow-heif
 psycopg2-binary
+reportlab==4.1.0
