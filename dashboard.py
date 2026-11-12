@@ -564,7 +564,8 @@ def api_library():
         stem = os.path.splitext(e.name)[0]
         mt = e.stat().st_mtime
         needs.append({"stem": stem, "url": f"/files/output/no_qr/{e.name}?v={int(mt)}",
-                      "before": before_url(stem), "mtime": mt, "new_product": new.get(stem)})
+                      "before": before_url(stem), "mtime": mt, "new_product": new.get(stem),
+                      "has_original": jp.find_original(stem) is not None})
     needs.sort(key=lambda n: n["mtime"])
 
     failed = []
@@ -786,9 +787,9 @@ def _files_for(kind: str, key: str) -> list[Path]:
         files = [jp.NO_QR_OUTPUT_DIR / f"{key}.jpg"] + originals(jp.INPUT_DIR / "no_qr")
     else:
         files = [jp.OUTPUT_DIR / f"{key}.jpg"] + originals(jp.INPUT_DIR / "done")
-        old = re.compile(re.escape(key) + r"_\d{8}-\d{6}(_\d+)?\.jpg")
-        if jp.OLD_OUTPUT_DIR.exists():
-            files += [p for p in jp.OLD_OUTPUT_DIR.iterdir() if old.fullmatch(p.name)]
+    old = re.compile(re.escape(key) + r"_\d{8}-\d{6}(_\d+)?\.jpg")       # earlier versions
+    if jp.OLD_OUTPUT_DIR.exists():
+        files += [p for p in jp.OLD_OUTPUT_DIR.iterdir() if old.fullmatch(p.name)]
     files.append(jp.PREPARED_DIR / f"{key}.jpg")
     return [p for p in files if p.is_file()]
 

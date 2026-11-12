@@ -415,7 +415,8 @@ html, body { overflow-x: clip; }
   border: 1px solid color-mix(in srgb, var(--bad) 28%, var(--line));
 }
 .failed-row .acts, .card-del { display: flex; gap: 8px; justify-content: flex-end; }
-.card-del { border-top: 1px solid var(--line); padding-top: 12px; }
+.card-del { border-top: 1px solid var(--line); padding-top: 12px; justify-content: space-between; flex-wrap: wrap; }
+.card-del .left { display: flex; gap: 8px; flex-wrap: wrap; }
 .lb-delete { border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 6px; }
 .failed-row b { font: 500 14px var(--mono); }
 .failed-row p { margin: 2px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
@@ -891,6 +892,7 @@ html, body { overflow-x: clip; }
   }
 
   /* ---------- delete (two taps, then Undo) ---------- */
+  const DL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v12m0 0-4.5-4.5M12 16l4.5-4.5M4 20h16"/></svg>';
   const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.8h5V7M6.5 7l.9 12.2h9.2L17.5 7M10.2 10.5v5.5M13.8 10.5v5.5"/></svg>';
   function disarm(btn) {
     clearTimeout(btn._armTimer);
@@ -1467,8 +1469,20 @@ html, body { overflow-x: clip; }
     np.hidden = true;
     const del = document.createElement("div");
     del.className = "card-del";
-    del.innerHTML = `<button class="btn small danger" type="button" data-label="Delete photo">${TRASH_ICON}<span>Delete photo</span></button>`;
-    armDelete(del.querySelector("button"), () => deleteItem("needs_id", el.dataset.key, el.dataset.key));
+    del.innerHTML = `<div class="left">
+        <a class="btn small dl" href="#">${DL_ICON}<span>Download</span></a>
+        <button class="btn small redo" type="button">Regenerate</button>
+      </div>
+      <button class="btn small danger" type="button" data-label="Delete photo">${TRASH_ICON}<span>Delete photo</span></button>`;
+    armDelete(del.querySelector(".danger"), () => deleteItem("needs_id", el.dataset.key, el.dataset.key));
+    del.querySelector(".redo").addEventListener("click", async e => {
+      const style = S.st ? S.st.style : "";
+      e.target.disabled = true;
+      try {
+        await api("/api/redo", { method: "POST", body: JSON.stringify({ name: el.dataset.key, style }) });
+        toast(`Regenerating ${el.dataset.key} in ${styleLabel(style)}. Follow it on the bench.`);
+      } catch (err) { toast(err.message, true); e.target.disabled = false; }
+    });
     el.appendChild(del);
     if (n.new_product) el._setMode("new");
     return el;
@@ -1477,6 +1491,12 @@ html, body { overflow-x: clip; }
     setImg(el.querySelector("img.b"), n.before || n.url);
     setImg(el.querySelector("img.a"), n.url);
     el.querySelector(".np")._update(n.new_product || null);
+    el.querySelector(".dl").href = n.url.split("?")[0] + "?download=1";
+    const busy = (S.st?.jobs || []).some(j => j.kind === "redo" && j.name === n.stem && ["queued", "working"].includes(j.status));
+    const redo = el.querySelector(".redo");
+    redo.disabled = busy || !n.has_original;
+    redo.textContent = busy ? "Regenerating…" : "Regenerate";
+    redo.title = n.has_original ? `Make a new version in the current look (${styleLabel(S.st?.style)})` : "The original photo is missing, so this can't be regenerated.";
   }
 
   async function refreshLib() {

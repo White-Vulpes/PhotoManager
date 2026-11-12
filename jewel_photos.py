@@ -87,8 +87,8 @@ premium feel.""",
 
     # Soft, romantic look
     "silk_blush": """\
-SCENE: The piece rests on softly draped blush-pink silk with gentle folds and a
-smooth satin sheen. The background is a soft, creamy out-of-focus blush and
+SCENE: The piece rests on a smooth, nearly flat area of blush-pink silk with a
+satin sheen; soft folds rise gently around it, never under it. The background is a soft, creamy out-of-focus blush and
 ivory gradient. Romantic, delicate, premium feel.""",
 
     # Clean marketplace-style look (closest to the first version, but with shine)
@@ -106,14 +106,34 @@ This is a real product being sold; the photo must match it exactly.
   colours, same cuts. Do NOT add any stone anywhere. Plain polished metal areas
   must stay plain polished metal - never put a stone, pave or engraving on them.
 - Do not remove, merge, duplicate, mirror or redesign any part.
-- Keep the same viewing angle and orientation of the piece as in the photo.
+- Rigid pieces (rings, bangles, pendants, earrings): keep the same viewing angle
+  and the same side of the piece facing the camera as in the photo.
+- Flexible pieces (bracelets, chains, necklaces) may be re-arranged to rest
+  naturally (RULE 3), but every link, the pattern, width, length and clasp must
+  stay exactly the same - only their position changes.
 If you are unsure about a detail, copy what is visible in the photo; never invent.
 
 === RULE 2 - REMOVE EVERYTHING THAT IS NOT THE JEWELLERY ===
 Remove the price/QR tag, its label text, string or thread, and any clear plastic
 holder, foam, bubble wrap or stand. Nothing of them may remain.
 
-=== RULE 3 - MAKE IT BEAUTIFUL ===
+=== RULE 3 - PLACE THE PIECE PROPERLY ===
+In the photo the piece may be hanging from its tag, held up, or lying awkwardly.
+Place it the way a jeweller would display it for a catalogue:
+- It rests on the surface under real gravity, with a soft contact shadow where it
+  touches. Never floating, hanging, standing on its end, or draped over a ridge.
+- Ring: standing upright on its band, turned slightly (about three-quarter view)
+  so the top design faces the camera.
+- Bracelet or chain: lying flat and relaxed in a smooth, elegant curve - a soft
+  open oval or gentle S-shape - with its whole length visible. Never a straight
+  vertical strip.
+- Necklace or pendant: laid in a soft curve with the pendant centred at the front.
+- Bangle: standing upright at a slight angle, or lying flat, fully round.
+- Earrings: the pair side by side, slightly apart, facing the camera.
+- Centre the piece and let it fill about 70-80% of the frame, with even space
+  around it. Nothing may be cut off at the edges.
+
+=== RULE 4 - MAKE IT BEAUTIFUL ===
 {scene}
 add good finishing touches: subtle reflections, soft shadows, gentle highlights, and a natural, realistic look. The piece must look like a professional product photo."""
 
