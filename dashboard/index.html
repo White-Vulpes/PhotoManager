@@ -377,6 +377,32 @@ html, body { overflow-x: clip; }
 .wgrid input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
 .tagform-foot { display: flex; align-items: flex-start; gap: 10px; }
 .tagform-foot .hint { flex: 1; padding-top: 9px; }
+/* no-tag cards: "It has a tag" / "New product" */
+.mode { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 999px; background: var(--sunken); border: 1px solid var(--line); }
+.mode button {
+  height: 34px; border: 0; border-radius: 999px; background: transparent; cursor: pointer;
+  font: 500 13.5px var(--body); color: var(--muted);
+}
+.mode button:hover { color: var(--fg); }
+.mode button[aria-pressed="true"] { background: var(--surface); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.mode button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.npform { display: grid; gap: 12px; }
+.npgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 520px) { .npgrid { grid-template-columns: minmax(0, 1fr); } }
+.npgrid label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.npgrid select {
+  height: 38px; min-width: 0; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--raised);
+  padding: 0 10px; font-size: 14px; color: var(--fg);
+}
+.npgrid select:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+.wgrid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 0; }
+@media (max-width: 520px) { .wgrid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.np-net { margin: 0; font-size: 13px; color: var(--muted); }
+.np-net b { font: 500 14px var(--mono); color: var(--fg); margin-left: 6px; }
+.np-summary { display: grid; gap: 10px; }
+.np-summary .eyebrow { margin: 0; color: var(--gold); }
+.np-summary .tagchips { background: var(--gold-soft); }
+.np-summary .acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .lb-addtag { border: 1px dashed color-mix(in srgb, var(--attn) 45%, transparent); border-radius: 12px; padding: 14px; display: grid; gap: 6px; }
 .lb-addtag .eyebrow { margin: 0; color: var(--attn); }
 .lb-addtag-sub { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
@@ -545,6 +571,7 @@ html, body { overflow-x: clip; }
 .odoo-list td.num { font: 13px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 .odoo-list th.num { text-align: right; }
 .odoo-list .warn { display: block; margin-top: 4px; font-size: 12.5px; color: var(--attn); }
+.odoo-list .newtag { display: block; font: 600 10.5px var(--body); letter-spacing: .12em; text-transform: uppercase; color: var(--gold); margin-bottom: 2px; }
 .ostat { font: 600 11px var(--body); letter-spacing: .03em; padding: 2px 8px; border-radius: 999px; white-space: nowrap; border: 1px solid var(--line); color: var(--muted); }
 .ostat.ready { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, transparent); background: var(--gold-soft); }
 .ostat.in_odoo { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
@@ -695,8 +722,9 @@ html, body { overflow-x: clip; }
       <div class="grow"></div>
     </div>
     <p class="eyebrow" style="margin-top:-8px;margin-bottom:16px;letter-spacing:.04em;text-transform:none;font-size:14px">
-      The QR code on these couldn't be read. Tap <b>Scan tag</b> and photograph the tag up close
-      (easiest on your phone), paste the QR text, or type the ID and weights.
+      No QR code was found on these. If the piece <b>has a tag</b>, tap <b>Scan tag</b> and photograph it
+      up close, paste the QR text, or type the ID. If it's a <b>new product</b> with no tag yet, enter its
+      details: <b>Export to Odoo</b> then creates it, Odoo gives it a barcode, and the photo is renamed to match.
     </p>
     <div class="tagless-grid" id="needs"></div>
   </section>
@@ -755,6 +783,7 @@ html, body { overflow-x: clip; }
     <div>
       <div class="row"><span>Look</span><span id="lb-style"></span></div>
       <div class="row"><span>File</span><span class="mono" id="lb-file"></span></div>
+      <div class="row"><span>Tag</span><span id="lb-tag"></span></div>
       <div class="row"><span>Odoo</span><span id="lb-odoo"></span></div>
     </div>
     <div class="lb-actions">
@@ -810,7 +839,8 @@ html, body { overflow-x: clip; }
     <div class="modal-foot">
       <p class="odoo-how">In Odoo, open <b>Inventory &rsaquo; Import from Excel</b> and choose this CSV file.
         Each new item gets its retouched photo as the Design Photo. Pieces already in Odoo are
-        never in the file, and Odoo skips any it already has.</p>
+        never in the file, and Odoo skips any it already has. New products get a barcode from Odoo;
+        print their tags there.</p>
       <a class="btn primary" id="odoo-download" href="/api/odoo-export.csv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v12m0 0-4.5-4.5M12 16l4.5-4.5M4 20h16"/></svg><span>Download CSV</span></a>
     </div>
   </div>
@@ -1296,14 +1326,133 @@ html, body { overflow-x: clip; }
     return form;
   }
 
+  /* ---------- new product (no tag yet) ---------- */
+  const NP_KEYS = [["GWT", "Gross"], ["SWT", "Stone"], ["SOL", "Solitaire"], ["CL", "Cz"]];
+  let odooOpts = null;
+  async function loadOdooOpts() {
+    if (!odooOpts) odooOpts = api("/api/odoo-options").catch(err => { odooOpts = null; throw err; });
+    return odooOpts;
+  }
+  function buildNewProduct(el) {
+    const uid = "np" + (++tagFormSeq);
+    const box = document.createElement("div");
+    box.className = "np";
+    const form = document.createElement("form");
+    form.className = "npform"; form.noValidate = true;
+    form.innerHTML = `
+      <div class="npgrid">
+        <label for="${uid}-cat">Category<select id="${uid}-cat" name="category"><option value="">Loading…</option></select></label>
+        <label for="${uid}-sub">Subcategory<select id="${uid}-sub" name="subcategory"><option value="">None</option></select></label>
+        <label for="${uid}-pur">Purity<select id="${uid}-pur" name="purity"><option value="">None</option></select></label>
+      </div>
+      <div class="wgrid four">
+        ${NP_KEYS.map(([k, l]) => `<label for="${uid}-${k}"><span>${k} · ${l}</span><input id="${uid}-${k}" data-k="${k}" inputmode="decimal" autocomplete="off" placeholder="0.000"></label>`).join("")}
+      </div>
+      <p class="np-net">Net weight<b>–</b></p>
+      <div class="tagform-foot"><p class="hint"></p><button class="btn primary save" type="submit">Save as new product</button></div>`;
+    const summary = document.createElement("div");
+    summary.className = "np-summary"; summary.hidden = true;
+    box.append(form, summary);
+    const cat = form.querySelector(`#${uid}-cat`), sub = form.querySelector(`#${uid}-sub`), pur = form.querySelector(`#${uid}-pur`);
+    const hint = form.querySelector(".hint"), net = form.querySelector(".np-net b");
+    const setHint = (m, k) => { hint.className = "hint" + (k ? " " + k : ""); hint.textContent = m || ""; };
+    const num = v => { v = String(v || "").trim().replace(",", "."); return /^\d+(\.\d+)?$/.test(v) ? parseFloat(v) : null; };
+    const weights = () => { const w = {}; form.querySelectorAll(".wgrid input").forEach(i => { if (i.value.trim()) w[i.dataset.k] = i.value.trim().replace(",", "."); }); return w; };
+    function showNet() {
+      const w = weights(), g = num(w.GWT);
+      const less = ["SWT", "SOL", "CL"].reduce((a, k) => a + (num(w[k]) || 0), 0);
+      net.textContent = g ? (g - less).toFixed(3) : "–";
+    }
+    form.querySelectorAll(".wgrid input").forEach(i => i.addEventListener("input", showNet));
+    let opts = null;
+    function fillSubs(selected) {
+      const c = (opts?.categories || []).find(c => c.name === cat.value);
+      sub.innerHTML = `<option value="">None</option>` + (c ? c.subcategories : []).map(s => `<option>${esc(s)}</option>`).join("");
+      sub.value = selected && c && c.subcategories.includes(selected) ? selected : "";
+    }
+    cat.addEventListener("change", () => fillSubs());
+    const ready = loadOdooOpts().then(o => {
+      opts = o;
+      cat.innerHTML = `<option value="">Choose…</option>` + o.categories.filter(c => c.name !== "sample").map(c => `<option>${esc(c.name)}</option>`).join("");
+      pur.innerHTML = `<option value="">None</option>` + o.purities.map(p => `<option value="${p.value}">${esc(p.name)}</option>`).join("");
+      if (o.purities.some(p => p.value === 9166)) pur.value = "9166";
+    }).catch(err => { cat.innerHTML = `<option value="">Odoo unavailable</option>`; setHint(err.message, "err"); });
+
+    function fill(np) {
+      ready.then(() => {
+        if (!np) return;
+        cat.value = np.category || ""; fillSubs(np.subcategory);
+        pur.value = np.purity ? String(np.purity) : "";
+        form.querySelectorAll(".wgrid input").forEach(i => { i.value = (np.weights || {})[i.dataset.k] || ""; });
+        showNet();
+      });
+    }
+    function showSummary(np) {
+      const w = np.weights || {};
+      const g = num(w.GWT) || 0, less = ["SWT", "SOL", "CL"].reduce((a, k) => a + (num(w[k]) || 0), 0);
+      const purity = (opts?.purities || []).find(p => p.value === np.purity);
+      const chips = [np.subcategory ? `${np.category} · ${np.subcategory}` : np.category, purity ? purity.name : ""]
+        .filter(Boolean).map(t => `<span class="tchip none">${esc(t)}</span>`).join("") +
+        [...NP_KEYS.map(([k]) => [k, w[k]]), ["NWT", g ? (g - less).toFixed(3) : ""]].filter(([, v]) => v)
+          .map(([k, v]) => `<span class="tchip"><b>${k}</b>${esc(v)}</span>`).join("");
+      summary.innerHTML = `<p class="eyebrow">New product · waiting for Odoo</p>
+        <div class="tagchips">${chips}</div>
+        <p class="hint">Use <b>Export to Odoo</b> and import the CSV in Odoo. Odoo gives the piece a barcode,
+          this photo moves to the collection under it, and you can print the tag from Odoo.</p>
+        <div class="acts"><button class="btn small edit" type="button">Edit details</button>
+          <button class="btn small undo" type="button">Not a new product</button></div>`;
+      summary.querySelector(".edit").addEventListener("click", () => { fill(np); form.hidden = false; summary.hidden = true; });
+      summary.querySelector(".undo").addEventListener("click", async e => {
+        e.target.disabled = true;
+        try { await api("/api/new-product/cancel", { method: "POST", body: JSON.stringify({ stem: el.dataset.key }) }); el._setMode("tag"); refreshLib(); }
+        catch (err) { toast(err.message, true); e.target.disabled = false; }
+      });
+      form.hidden = true; summary.hidden = false;
+    }
+    form.addEventListener("submit", async e => {
+      e.preventDefault(); setHint("");
+      const w = weights();
+      const bad = Object.entries(w).find(([, v]) => num(v) === null);
+      if (bad) { setHint(`${bad[0]} must be a number, like 2.040.`, "err"); return; }
+      if (!num(w.GWT)) { setHint("Enter the gross weight (GWT).", "err"); return; }
+      if (!cat.value) { setHint("Choose a category.", "err"); cat.focus(); return; }
+      const btn = form.querySelector(".save"); btn.disabled = true;
+      try {
+        const r = await api("/api/new-product", { method: "POST", body: JSON.stringify({
+          stem: el.dataset.key, category: cat.value, subcategory: sub.value, purity: pur.value, weights: w }) });
+        toast(`${el.dataset.key} saved as a new product. It goes into the next Odoo export.`);
+        showSummary(r.new_product);
+        refreshLib();
+      } catch (err) { setHint(err.message, "err"); }
+      finally { btn.disabled = false; }
+    });
+    box._update = np => {
+      if (np && form.hidden === false && box._shown) return;           // being edited
+      if (np) { box._shown = true; ready.then(() => showSummary(np)); }
+      else if (box._shown) { box._shown = false; form.hidden = false; summary.hidden = true; }
+    };
+    return box;
+  }
+
   function createTagless(n) {
     const el = document.createElement("article");
     el.className = "tagless";
     el.innerHTML = `<div class="pair">
         <figure><img class="b" alt=""><figcaption>Your photo</figcaption></figure>
         <figure><img class="a" alt=""><figcaption>Retouched</figcaption></figure>
+      </div>
+      <div class="mode" role="group" aria-label="Does this piece have a tag?">
+        <button type="button" data-mode="tag" aria-pressed="true">It has a tag</button>
+        <button type="button" data-mode="new" aria-pressed="false">New product</button>
       </div>`;
     el.querySelectorAll(".pair img").forEach(img => img.addEventListener("click", () => window.open(img.src, "_blank")));
+    const np = buildNewProduct(el);
+    el._setMode = mode => {
+      el.querySelectorAll(".mode button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+      el.querySelector(".tagform").hidden = mode !== "tag";
+      np.hidden = mode !== "new";
+    };
+    el.querySelectorAll(".mode button").forEach(b => b.addEventListener("click", () => el._setMode(b.dataset.mode)));
     el.appendChild(buildTagForm({
       label: "QR ID for this piece",
       labelRight: n.stem,
@@ -1314,16 +1463,20 @@ html, body { overflow-x: clip; }
         refreshLib();
       },
     }));
+    el.appendChild(np);
+    np.hidden = true;
     const del = document.createElement("div");
     del.className = "card-del";
     del.innerHTML = `<button class="btn small danger" type="button" data-label="Delete photo">${TRASH_ICON}<span>Delete photo</span></button>`;
     armDelete(del.querySelector("button"), () => deleteItem("needs_id", el.dataset.key, el.dataset.key));
     el.appendChild(del);
+    if (n.new_product) el._setMode("new");
     return el;
   }
   function updateTagless(el, n) {
     setImg(el.querySelector("img.b"), n.before || n.url);
     setImg(el.querySelector("img.a"), n.url);
+    el.querySelector(".np")._update(n.new_product || null);
   }
 
   async function refreshLib() {
@@ -1380,7 +1533,8 @@ html, body { overflow-x: clip; }
         },
       }));
     }
-    $("#lb-raw").textContent = c.full_qr || "";
+    $("#lb-raw").textContent = c.weights_from === "odoo" ? "Weights from Odoo" : (c.full_qr || "");
+    $("#lb-tag").textContent = c.tag_kind === "odoo" ? "Odoo tag" : "Supplier tag";
     $("#lb-style").textContent = c.style ? styleLabel(c.style) : "Not recorded";
     $("#lb-file").textContent = `${c.name}.jpg`;
     $("#lb-odoo").textContent = c.in_odoo == null ? "Not checked"
@@ -1464,7 +1618,7 @@ html, body { overflow-x: clip; }
       const order = { ready: 0, no_details: 1, in_odoo: 2 };
       const rows = [...d.report].sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name));
       $("#odoo-list").innerHTML = `<thead><tr><th>QR ID</th><th>Status</th><th class="num">GWT</th><th class="num">NWT</th><th class="num hide-sm">SWT</th><th class="num hide-sm">SOL</th><th class="num hide-sm">CL</th></tr></thead><tbody>` +
-        rows.map(r => `<tr><td class="id">${esc(r.name)}${(r.warnings || []).map(w => `<span class="warn">${esc(w)}</span>`).join("")}</td>
+        rows.map(r => `<tr><td class="id">${r.new ? `<span class="newtag">New product</span>` : ""}${esc(r.name)}${(r.warnings || []).map(w => `<span class="warn">${esc(w)}</span>`).join("")}</td>
           <td><span class="ostat ${r.status}">${OSTAT[r.status] || esc(r.reason)}</span></td>
           ${["GWT", "NWT", "SWT", "SOL", "CL"].map((k, i) => `<td class="num${i > 1 ? " hide-sm" : ""}">${esc((r.weights || {})[k] || "–")}</td>`).join("")}</tr>`).join("") +
         `</tbody>`;

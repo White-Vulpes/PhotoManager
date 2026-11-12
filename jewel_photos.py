@@ -649,7 +649,7 @@ def tag_text(qr_id: str, full_qr: str | None = None, weights: dict | None = None
             raise ValueError(f"The ID doesn't match the tag ({qr_to_id(full_qr)}).")
         return full_qr
     parts = []
-    for key in ("GWT", "NWT", "SWT", "CL"):
+    for key in ("GWT", "NWT", "SWT", "SOL", "CL"):
         v = str((weights or {}).get(key) or "").strip()
         if v:
             if not re.fullmatch(r"\d+(\.\d+)?", v):

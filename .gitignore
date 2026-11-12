@@ -6,6 +6,7 @@ input/
 output/
 prepared/
 trash/
+new_products.json
 .cache/
 log.csv
 

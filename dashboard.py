@@ -386,14 +386,34 @@ def counts() -> dict:
 _details_lock = threading.Lock()
 
 
-def details_file(name: str) -> Path | None:
+def tag_texts(names) -> dict:
+    """{name: (tag text, where the weights come from)}. Supplier tags carry the
+    weights in their QR text; Odoo tags only carry the barcode, so their weights
+    come from Odoo."""
+    meta, _ = log_meta()
+    out, ask = {}, []
+    for n in names:
+        full = meta.get(n, {}).get("full_qr")
+        if _parse_qr(full):
+            out[n] = (full, "tag")
+        else:
+            out[n] = (full, None)
+            ask.append(n)
+    found = odoo_link.item_details(ask) if ask else {}
+    for n, d in (found or {}).items():
+        if d["weights"]:
+            out[n] = (d["text"], "odoo")
+    return out
+
+
+def details_file(name: str, full: str | None = None) -> Path | None:
     """The 'with details' version of output/<name>.jpg (ID + tag weights on the
     photo), cached until the photo or its tag data changes."""
     src = jp.OUTPUT_DIR / f"{name}.jpg"
     if not name or "/" in name or "\\" in name or ".." in name or not src.is_file():
         return None
-    meta, _ = log_meta()
-    full = meta.get(name, {}).get("full_qr")
+    if full is None:
+        full = tag_texts([name])[name][0]
     tag = hashlib.sha1(f"{src.stat().st_mtime_ns}|{full}|{det.BRAND_TEXT}".encode()).hexdigest()[:10]
     dest = DETAILS_DIR / f"{name}.{tag}.jpg"
     with _details_lock:
@@ -411,6 +431,70 @@ def before_url(name: str) -> str | None:
     if p.exists():
         return f"/files/prepared/{name}.jpg?v={int(p.stat().st_mtime)}"
     return f"/original/{name}" if jp.find_original(name) else None
+
+
+# ----------------------------------------------------------------------------
+# New products (photo has no tag): details are kept here until the piece is
+# imported into Odoo, which gives it a barcode; then the photo is renamed to it.
+# ----------------------------------------------------------------------------
+NEW_PRODUCTS_FILE = jp.BASE_DIR / "new_products.json"
+NEW_WEIGHT_KEYS = ("GWT", "SWT", "SOL", "CL")
+RESOLVE_EVERY_SEC = 30
+_new_lock = threading.Lock()
+
+
+def load_new_products() -> dict:
+    try:
+        return json.loads(NEW_PRODUCTS_FILE.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def _save_new_products(data: dict) -> None:
+    tmp = NEW_PRODUCTS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, NEW_PRODUCTS_FILE)
+
+
+def pending_new_products() -> list[dict]:
+    """New products whose photo is still waiting in output/no_qr."""
+    return [dict(e, stem=s) for s, e in load_new_products().items()
+            if (jp.NO_QR_OUTPUT_DIR / f"{s}.jpg").exists()]
+
+
+def resolve_new_products() -> list[str]:
+    """Rename the photos of new products that are now in Odoo to their barcode."""
+    pending = pending_new_products()
+    if not pending:
+        return []
+    found = odoo_link.find_refs([p["ref"] for p in pending]) or {}
+    done = []
+    for p in pending:
+        barcode = found.get(p["ref"])
+        if not barcode:
+            continue
+        try:
+            jp.assign_qr_id(p["stem"], barcode, how="odoo")
+        except Exception as e:
+            print(f"new product {p['stem']} -> {barcode}: {e}", flush=True)
+            continue
+        with _new_lock:
+            data = load_new_products()
+            data.pop(p["stem"], None)
+            _save_new_products(data)
+        jp.log({"source": f"{p['stem']}.jpg", "qr_id": barcode, "status": "odoo_new",
+                "output": f"{barcode}.jpg", "note": f"new product imported into Odoo ({p['ref']})"})
+        done.append(barcode)
+    return done
+
+
+def new_product_resolver():
+    while True:
+        time.sleep(RESOLVE_EVERY_SEC)
+        try:
+            resolve_new_products()
+        except Exception as e:
+            print("new products:", e, flush=True)
 
 
 # ----------------------------------------------------------------------------
@@ -448,19 +532,24 @@ def api_state():
 def api_library():
     meta, fail = log_meta()
     out_files = _scan(jp.OUTPUT_DIR)
-    odoo_photos = odoo_link.photo_status([os.path.splitext(e.name)[0] for e in out_files], jp.OUTPUT_DIR)
+    names = [os.path.splitext(e.name)[0] for e in out_files]
+    odoo_photos = odoo_link.photo_status(names, jp.OUTPUT_DIR)
+    texts = tag_texts(names)
     collection = []
     for e in out_files:
         name = os.path.splitext(e.name)[0]
         m = meta.get(name, {})
         mt = e.stat().st_mtime
+        text, source = texts.get(name, (None, None))
         collection.append({
             "name": name,
             "url": f"/files/output/{e.name}?v={int(mt)}",
             "before": before_url(name),
             "mtime": mt,
-            "full_qr": m.get("full_qr"),
-            "weights": _parse_qr(m.get("full_qr")),
+            "full_qr": m.get("full_qr") if source != "odoo" else None,
+            "weights": _parse_qr(text),
+            "weights_from": source,
+            "tag_kind": "odoo" if jp.is_odoo_tag(name) else "supplier",
             "style": m.get("style"),
             "has_original": jp.find_original(name) is not None,
             "details_url": f"/files/details/{name}.jpg?v={int(mt)}",
@@ -470,11 +559,12 @@ def api_library():
     collection.sort(key=lambda c: c["mtime"], reverse=True)
 
     needs = []
+    new = load_new_products()
     for e in _scan(jp.NO_QR_OUTPUT_DIR):
         stem = os.path.splitext(e.name)[0]
         mt = e.stat().st_mtime
         needs.append({"stem": stem, "url": f"/files/output/no_qr/{e.name}?v={int(mt)}",
-                      "before": before_url(stem), "mtime": mt})
+                      "before": before_url(stem), "mtime": mt, "new_product": new.get(stem)})
     needs.sort(key=lambda n: n["mtime"])
 
     failed = []
@@ -591,6 +681,10 @@ def api_assign():
         return jsonify(error=str(e), conflict=True), 409
     except (FileNotFoundError, ValueError) as e:
         return jsonify(error=str(e)), 400
+    with _new_lock:                     # it had a tag after all: no longer a new product
+        data = load_new_products()
+        if data.pop(stem, None) is not None:
+            _save_new_products(data)
     warn = None
     if jp.is_odoo_tag(qr_id):
         if odoo_link.barcode_exists(qr_id) is False:
@@ -598,6 +692,62 @@ def api_assign():
     elif jp.QR_ID_PATTERN and not re.match(jp.QR_ID_PATTERN, qr_id):
         warn = f"Saved, but {qr_id} doesn't look like your usual tag format."
     return jsonify(name=name, warning=warn)
+
+
+@app.get("/api/odoo-options")
+def api_odoo_options():
+    opts = odoo_link.options()
+    if opts is None:
+        return jsonify(error="Odoo can't be reached right now, so its categories can't be loaded."), 503
+    return jsonify(opts)
+
+
+@app.post("/api/new-product")
+def api_new_product():
+    """Mark a photo with no tag as a new product, with the details Odoo needs."""
+    body = request.json or {}
+    stem = _safe_key(body.get("stem"))
+    if not stem or not (jp.NO_QR_OUTPUT_DIR / f"{stem}.jpg").exists():
+        return jsonify(error="That photo is no longer waiting for a tag."), 404
+    weights = {}
+    for k in NEW_WEIGHT_KEYS:
+        v = str((body.get("weights") or {}).get(k) or "").strip().replace(",", ".")
+        if v:
+            if not re.fullmatch(r"\d+(\.\d+)?", v):
+                return jsonify(error=f"{k} must be a number, like 2.040."), 400
+            weights[k] = f"{float(v):.3f}"
+    gross = float(weights.get("GWT", 0))
+    if gross <= 0:
+        return jsonify(error="Enter the gross weight (GWT)."), 400
+    if sum(float(weights[k]) for k in NEW_WEIGHT_KEYS[1:] if k in weights) >= gross:
+        return jsonify(error="The stone weights add up to more than the gross weight."), 400
+    category = str(body.get("category") or "").strip()[:80]
+    if not category:
+        return jsonify(error="Choose a category."), 400
+    purity = body.get("purity")
+    try:
+        purity = int(purity) if purity not in (None, "") else None
+    except (TypeError, ValueError):
+        return jsonify(error="Choose a purity from the list."), 400
+    with _new_lock:
+        data = load_new_products()
+        entry = data.get(stem) or {"ref": f"PM-{secrets.token_hex(4).upper()}"}
+        entry.update(category=category, subcategory=str(body.get("subcategory") or "").strip()[:80],
+                     purity=purity, weights=weights, saved=time.time())
+        data[stem] = entry
+        _save_new_products(data)
+    return jsonify(new_product=entry)
+
+
+@app.post("/api/new-product/cancel")
+def api_new_product_cancel():
+    stem = _safe_key((request.json or {}).get("stem"))
+    with _new_lock:
+        data = load_new_products()
+        if stem in data:
+            data.pop(stem)
+            _save_new_products(data)
+    return jsonify(ok=True)
 
 
 @app.post("/api/retry")
@@ -712,9 +862,11 @@ def api_download_all():
     files = _scan(jp.OUTPUT_DIR)
     if not files:
         abort(404)
+    texts = tag_texts([os.path.splitext(e.name)[0] for e in files]) if with_details else {}
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:   # JPEGs don't compress further
         for e in files:
-            path = details_file(os.path.splitext(e.name)[0]) if with_details else Path(e.path)
+            stem = os.path.splitext(e.name)[0]
+            path = details_file(stem, texts[stem][0] or "") if with_details else Path(e.path)
             if path:
                 z.write(path, e.name)
     buf.seek(0)
@@ -734,7 +886,7 @@ def _collection_items() -> list[dict]:
 @app.get("/api/odoo-export")
 def api_odoo_export():
     """What an Odoo import would contain right now, and why other pieces are left out."""
-    p = odoo_link.plan(_collection_items())
+    p = odoo_link.plan(_collection_items(), pending_new_products())
     report = [{k: v for k, v in e.items() if k != "row"} for e in p["report"]]
     return jsonify(odoo=p["odoo"], counts=p["counts"], report=report)
 
@@ -742,14 +894,14 @@ def api_odoo_export():
 @app.get("/api/odoo-export.csv")
 def api_odoo_export_csv():
     """CSV for Odoo > Inventory > Import from Excel: only pieces not in Odoo yet."""
-    p = odoo_link.plan(_collection_items())
+    p = odoo_link.plan(_collection_items(), pending_new_products())
     if not p["odoo"]["ok"]:
         return jsonify(error=p["odoo"].get("error") or "Odoo can't be reached, so pieces "
                        "already in Odoo can't be left out. Try again in a minute."), 503
     if not p["rows"]:
         return jsonify(error="Nothing new to import: every piece with tag details is already in Odoo."), 404
     jp.log({"source": "odoo-export", "qr_id": "", "status": "odoo_export", "output": "",
-            "note": "exported: " + ", ".join(r["Barcode"] for r in p["rows"])})
+            "note": "exported: " + ", ".join(r["Barcode"] or r["PhotoManager Ref"] for r in p["rows"])})
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M")
     return send_file(io.BytesIO(odoo_link.to_csv(p["rows"])), mimetype="text/csv",
                      as_attachment=True, download_name=f"odoo-import-{stamp}.csv")
@@ -807,6 +959,7 @@ def main():
         leftover.unlink(missing_ok=True)
     purge_trash()
     threading.Thread(target=scanner, daemon=True).start()
+    threading.Thread(target=new_product_resolver, daemon=True).start()
     url = f"http://{HOST}:{PORT}"
     if PRODUCTION and not PASSWORD:
         print("  WARNING: ATELIER_PASSWORD is not set - anyone who can reach this server can use it.")

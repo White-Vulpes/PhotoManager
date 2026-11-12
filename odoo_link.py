@@ -28,9 +28,15 @@ PURITY_BY_TAG = {"92": 9166}                                      # 92 -> 22K
 LESS_TYPES = [("SWT", "Stone"), ("SOL", "Solitaire"), ("CL", "Cz")]  # tag weight -> Odoo less type
 NET_TOLERANCE = 0.0015                                            # grams
 
+TAG_KEY_BY_LESS = {lt: key for key, lt in LESS_TYPES}               # Odoo less type -> tag key
 COLUMNS = ["Barcode", "Item Name", "Category", "Subcategory", "Brand Code", "Purity",
            "Pieces", "Gross Weight", "Less Type 1", "Less Weight 1", "Less Type 2",
-           "Less Weight 2", "Less Type 3", "Less Weight 3", "Narration", "Status"]
+           "Less Weight 2", "Less Type 3", "Less Weight 3", "Narration", "Status",
+           "PhotoManager Ref", "Photo File"]
+# New products (no tag yet) go in with an empty Barcode: Odoo makes one. Their
+# narration carries "PhotoManager ref: PM-XXXXXXXX" so PhotoManager can find the
+# new item afterwards and rename the photo to its barcode.
+REF_LABEL = "PhotoManager ref:"
 
 
 # --- Database ----------------------------------------------------------------
@@ -93,6 +99,92 @@ def photo_status(names, folder: Path) -> dict | None:
     return out
 
 
+def item_details(barcodes) -> dict | None:
+    """Weights of items as Odoo has them, for pieces whose tag (an Odoo tag) only
+    carries the barcode. {barcode: {"weights": {"GWT": "4.000", ...}, "text": "...",
+    "category", "purity"}}; None if Odoo can't be reached."""
+    codes = [c for c in {str(c).strip() for c in barcodes} if c]
+    if not _dsn():
+        return None
+    if not codes:
+        return {}
+    try:
+        with _connect() as conn, conn.cursor() as cur:
+            cur.execute("""
+                SELECT i.barcode, i.weight, i.net_weight, c.name, p.name,
+                       COALESCE(json_agg(json_build_array(t.name, l.weight))
+                                FILTER (WHERE l.id IS NOT NULL), '[]')
+                  FROM jewelry_barcode_item i
+             LEFT JOIN jewelry_category c ON c.id = i.category
+             LEFT JOIN jewelry_purity p ON p.id = i.purity
+             LEFT JOIN jewelry_item_less l ON l.item_id = i.id
+             LEFT JOIN jewelry_less_type t ON t.id = l.less_type
+                 WHERE i.barcode = ANY(%s)
+              GROUP BY i.id, c.name, p.name""", (codes,))
+            rows = cur.fetchall()
+    except Exception:
+        return None
+    out = {}
+    for barcode, gross, net, category, purity, less in rows:
+        w = {}
+        if gross:
+            w["GWT"] = float(gross)
+        if net is not None and gross:
+            w["NWT"] = float(net)
+        for lt, wt in less:
+            key = TAG_KEY_BY_LESS.get(lt)
+            if key and wt:
+                w[key] = w.get(key, 0.0) + float(wt)
+        weights = {k: _fmt(v) for k, v in w.items()}
+        text = "/".join([barcode] + [f"{k}-{weights[k]}" for k in ("GWT", "NWT", "SWT", "SOL", "CL")
+                                     if k in weights])
+        out[barcode] = {"weights": weights, "text": text, "category": category, "purity": purity}
+    return out
+
+
+def options() -> dict | None:
+    """Categories (with subcategories) and purities, for the new-product form."""
+    if not _dsn():
+        return None
+    try:
+        with _connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT id, name FROM jewelry_category ORDER BY name")
+            cats = [{"id": i, "name": n, "subcategories": []} for i, n in cur.fetchall()]
+            by_id = {c["id"]: c for c in cats}
+            cur.execute("SELECT category_id, name FROM jewelry_subcategory ORDER BY name")
+            for cid, n in cur.fetchall():
+                if cid in by_id:
+                    by_id[cid]["subcategories"].append(n)
+            cur.execute("SELECT name, value FROM jewelry_purity ORDER BY value DESC")
+            purities = [{"name": n, "value": v} for n, v in cur.fetchall()]
+    except Exception:
+        return None
+    return {"categories": [{"name": c["name"], "subcategories": c["subcategories"]} for c in cats],
+            "purities": purities}
+
+
+def find_refs(refs) -> dict | None:
+    """{ref: barcode} for new products that have been imported into Odoo."""
+    refs = [r for r in {str(r).strip() for r in refs} if r]
+    if not _dsn():
+        return None
+    if not refs:
+        return {}
+    try:
+        with _connect() as conn, conn.cursor() as cur:
+            cur.execute("""SELECT barcode, narration FROM jewelry_barcode_item
+                            WHERE narration LIKE ANY(%s)""", ([f"%{r}%" for r in refs],))
+            rows = cur.fetchall()
+    except Exception:
+        return None
+    out = {}
+    for barcode, narration in rows:
+        for r in refs:
+            if re.search(re.escape(r) + r"\b", narration or ""):
+                out[r] = barcode
+    return out
+
+
 def barcode_exists(code: str) -> bool | None:
     found = existing_barcodes([code])
     return None if found is None else code.strip() in found
@@ -133,12 +225,52 @@ def _fmt(w: float) -> str:
 
 
 # --- Export --------------------------------------------------------------------
-def plan(items: list[dict]) -> dict:
-    """items: [{name, full_qr}] from the collection. Decides what goes into the
-    Odoo import and why the rest doesn't."""
+def _new_product_row(p: dict) -> tuple[dict, list[str]]:
+    w = {k: float(v) for k, v in (p.get("weights") or {}).items() if v not in (None, "")}
+    less = [(lt, w[key]) for key, lt in LESS_TYPES if w.get(key)]
+    row = {
+        "Barcode": "",                                   # Odoo makes the barcode
+        "Item Name": p.get("category") or "New product",          # same as supplier pieces
+        "Category": p.get("category") or "",
+        "Subcategory": p.get("subcategory") or "",
+        "Brand Code": "",
+        "Purity": p.get("purity") or "",
+        "Pieces": 1,
+        "Gross Weight": _fmt(w["GWT"]),
+        "Narration": f"New product. {REF_LABEL} {p['ref']}",
+        "Status": "Active",
+        "PhotoManager Ref": p["ref"],
+        "Photo File": f"no_qr/{p['stem']}.jpg",
+    }
+    for n, (lt, v) in enumerate(less[:3], start=1):
+        row[f"Less Type {n}"], row[f"Less Weight {n}"] = lt, _fmt(v)
+    warnings = [] if p.get("category") else ["No category chosen."]
+    return row, warnings
+
+
+def plan(items: list[dict], new_products: list[dict] | None = None) -> dict:
+    """items: [{name, full_qr}] from the collection; new_products: pieces with no
+    tag that were marked as new products. Decides what goes into the Odoo import
+    and why the rest doesn't."""
     odoo = status()
     found = existing_barcodes([i["name"] for i in items]) if odoo["ok"] else None
+    new_products = new_products or []
+    imported = find_refs([p["ref"] for p in new_products]) if odoo["ok"] else None
     rows, report = [], []
+    for p in sorted(new_products, key=lambda p: p["stem"]):
+        w = {k: _fmt(float(v)) for k, v in (p.get("weights") or {}).items() if v not in (None, "")}
+        entry = {"name": p["stem"], "new": True, "weights": w, "warnings": []}
+        if imported is not None and p["ref"] in imported:
+            entry.update(status="in_odoo", reason=f"In Odoo as {imported[p['ref']]}")
+        else:
+            row, entry["warnings"] = _new_product_row(p)
+            if "GWT" in w:
+                gross = float(w["GWT"])
+                less = sum(float(w[k]) for k, _ in LESS_TYPES if k in w)
+                entry["weights"]["NWT"] = _fmt(gross - less)
+            rows.append(row)
+            entry.update(status="ready", reason="New product: Odoo will give it a barcode", row=row)
+        report.append(entry)
     for it in sorted(items, key=lambda i: i["name"]):
         name, full = it["name"], it.get("full_qr")
         tag = parse_tag(full) if full else None
