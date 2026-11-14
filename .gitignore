@@ -18,3 +18,5 @@ venv/
 .claude/
 .DS_Store
 Thumbs.db
+videos/
+video_styles.json

@@ -46,6 +46,7 @@ except ImportError:
 import catalogue
 import details as det
 import jewel_photos as jp
+import jewel_video as jv
 import odoo_link
 
 load_dotenv(jp.BASE_DIR / ".env")
@@ -176,6 +177,7 @@ jobs: dict[str, dict] = {}          # job id -> job
 by_file: dict[str, str] = {}        # input file name (lower) -> job id while it waits / runs
 seen_sizes: dict[str, int] = {}     # input file name -> size at last scan (copy-in-progress check)
 pool = ThreadPoolExecutor(max_workers=WORKERS)
+video_pool = ThreadPoolExecutor(max_workers=1)   # videos take a minute or two each; one at a time
 client = None
 client_error = None
 
@@ -271,6 +273,34 @@ def run_job(job: dict):
                 job["thumb"] = f"/files/output/{res['output']}?v={int(time.time())}"
         if job.get("file"):
             by_file.pop(job["file"].lower(), None)
+
+
+def run_video_job(job: dict):
+    with lock:
+        job["status"], job["stage"], job["started"] = "working", "filming", time.time()
+    try:
+        style = jv.get_style(job["style_id"])
+        if style is None:
+            raise RuntimeError("That video style was deleted.")
+        src = (jp.OUTPUT_DIR if job["video_kind"] == "piece" else jp.NO_QR_OUTPUT_DIR) / f"{job['name']}.jpg"
+        if not src.is_file():
+            raise RuntimeError("The photo is no longer there.")
+        if client is None:
+            raise RuntimeError(client_error or "The AI isn't connected.")
+        data = jv.generate(client, src, style["prompt"], job["aspect"], job["duration"])
+        with lock:
+            job["stage"] = "saving"
+        meta = jv.save(data, job["name"], job["video_kind"], style, job["aspect"], job["duration"])
+        jp.log({"source": src.name, "qr_id": job["name"], "status": "video", "output": f"videos/{meta['file']}",
+                "note": f"video style={style['name']} {job['aspect']} {job['duration']}s"})
+        res = {"status": "done", "video": meta["file"]}
+    except Exception as e:
+        res = {"status": "failed", "error": str(e)}
+    with lock:
+        job["status"] = job["stage"] = res["status"]
+        job["error"] = res.get("error")
+        job["video"] = res.get("video")
+        job["finished"] = time.time()
 
 
 def scanner():
@@ -369,7 +399,7 @@ def _scan(folder: Path, exts=(".jpg",)):
 def library_version() -> str:
     parts = []
     for folder, exts in ((jp.OUTPUT_DIR, (".jpg",)), (jp.NO_QR_OUTPUT_DIR, (".jpg",)),
-                         (jp.INPUT_DIR / "failed", tuple(jp.IMAGE_EXTS))):
+                         (jp.INPUT_DIR / "failed", tuple(jp.IMAGE_EXTS)), (jv.VIDEO_DIR, (".json",))):
         for e in _scan(folder, exts):
             st = e.stat()
             parts.append(f"{folder.name}/{e.name}:{int(st.st_mtime)}")
@@ -513,6 +543,7 @@ def resolve_new_products() -> list[str]:
             continue
         try:
             jp.assign_qr_id(p["stem"], barcode, how="odoo")
+            jv.rename_piece(p["stem"], barcode)
         except Exception as e:
             print(f"new product {p['stem']} -> {barcode}: {e}", flush=True)
             continue
@@ -612,7 +643,15 @@ def api_library():
         failed.append({"file": e.name, "error": fail.get(stem) or "Processing failed.",
                        "mtime": e.stat().st_mtime})
     failed.sort(key=lambda f: f["mtime"], reverse=True)
-    return jsonify(collection=collection, needs_id=needs, failed=failed)
+    videos = []
+    for m in jv.list_videos():
+        photo = (jp.OUTPUT_DIR / f"{m['name']}.jpg") if m.get("kind") == "piece" else (jp.NO_QR_OUTPUT_DIR / f"{m['name']}.jpg")
+        videos.append({**{k: m.get(k) for k in ("file", "name", "kind", "style", "style_id", "aspect",
+                                                 "duration", "resolution", "created", "size")},
+                       "url": f"/files/videos/{m['file']}",
+                       "poster": (f"/files/output/{'no_qr/' if m.get('kind') != 'piece' else ''}{m['name']}.jpg"
+                                  if photo.is_file() else None)})
+    return jsonify(collection=collection, needs_id=needs, failed=failed, videos=videos)
 
 
 @app.post("/api/upload")
@@ -720,6 +759,7 @@ def api_assign():
         return jsonify(error=str(e), conflict=True), 409
     except (FileNotFoundError, ValueError) as e:
         return jsonify(error=str(e)), 400
+    jv.rename_piece(stem, name)
     with _new_lock:                     # it had a tag after all: no longer a new product
         data = load_new_products()
         if data.pop(stem, None) is not None:
@@ -821,6 +861,11 @@ def _files_for(kind: str, key: str) -> list[Path]:
     if kind == "failed":
         p = jp.INPUT_DIR / "failed" / key
         return [p] if p.is_file() else []
+    if kind == "video":
+        mp4 = jv.VIDEO_DIR / key
+        if mp4.suffix != ".mp4" or not mp4.is_file():
+            return []
+        return [mp4] + [j for j in [mp4.with_suffix(".json")] if j.is_file()]
     if kind == "needs_id":
         files = [jp.NO_QR_OUTPUT_DIR / f"{key}.jpg"] + originals(jp.INPUT_DIR / "no_qr")
     else:
@@ -846,10 +891,11 @@ def purge_trash():
 def api_delete():
     body = request.json or {}
     kind, key = body.get("kind"), _safe_key(body.get("key"))
-    if kind not in ("piece", "needs_id", "failed") or not key:
+    if kind not in ("piece", "needs_id", "failed", "video") or not key:
         return jsonify(error="Nothing to delete."), 400
     with lock:
-        if any(j.get("name") == key and j["status"] in ("queued", "working") for j in jobs.values()):
+        if kind != "video" and any(j.get("name") == key and j["status"] in ("queued", "working")
+                                   for j in jobs.values()):
             return jsonify(error=f"{key} is being worked on right now. Delete it once it's finished."), 409
     with _trash_lock:
         files = _files_for(kind, key)
@@ -859,10 +905,16 @@ def api_delete():
         dest = TRASH_DIR / tid
         dest.mkdir(parents=True)
         moved = []
-        for i, p in enumerate(files):
-            to = dest / f"{i}-{p.name}"
-            jp._retry_fs(os.replace, str(p), str(to))
-            moved.append({"from": p.relative_to(jp.BASE_DIR).as_posix(), "to": to.name})
+        try:
+            for i, p in enumerate(files):
+                to = dest / f"{i}-{p.name}"
+                jp._retry_fs(os.replace, str(p), str(to))
+                moved.append({"from": p.relative_to(jp.BASE_DIR).as_posix(), "to": to.name})
+        except OSError:                       # a file is busy: put back what was moved
+            for m in moved:
+                os.replace(dest / m["to"], jp.BASE_DIR / m["from"])
+            shutil.rmtree(dest, ignore_errors=True)
+            return jsonify(error=f"{key} is in use right now. Try again in a moment."), 409
         (dest / "manifest.json").write_text(json.dumps(
             {"kind": kind, "key": key, "deleted": time.time(), "files": moved}, indent=1), encoding="utf-8")
     if kind in ("piece", "needs_id") and DETAILS_DIR.exists():
@@ -890,6 +942,66 @@ def api_undelete():
         (d / "manifest.json").unlink()
         d.rmdir()
     return jsonify(key=m["key"], kind=m["kind"])
+
+
+@app.get("/api/video-styles")
+def api_video_styles():
+    return jsonify(styles=jv.load_styles(), aspects=jv.ASPECTS, durations=jv.DURATIONS,
+                   usd_per_second=jv.USD_PER_SECOND, resolution=jv.RESOLUTION)
+
+
+@app.post("/api/video-styles")
+def api_video_style_save():
+    body = request.json or {}
+    try:
+        style = jv.save_style(body.get("name"), body.get("prompt"), body.get("id"))
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(style=style, styles=jv.load_styles())
+
+
+@app.post("/api/video-styles/delete")
+def api_video_style_delete():
+    jv.delete_style(str((request.json or {}).get("id") or ""))
+    return jsonify(styles=jv.load_styles())
+
+
+@app.post("/api/video")
+def api_video():
+    """Make a video of a piece (finished, or a photo with no QR) in one of your styles."""
+    body = request.json or {}
+    kind, key = body.get("kind"), _safe_key(body.get("key"))
+    if kind not in ("piece", "no_qr") or not key:
+        return jsonify(error="Choose a piece first."), 400
+    src = (jp.OUTPUT_DIR if kind == "piece" else jp.NO_QR_OUTPUT_DIR) / f"{key}.jpg"
+    if not src.is_file():
+        return jsonify(error=f"The photo of {key} is no longer there."), 404
+    style = jv.get_style(str(body.get("style_id") or ""))
+    if style is None:
+        return jsonify(error="Choose a video style."), 400
+    aspect = body.get("aspect") or "9:16"
+    try:
+        duration = int(body.get("duration") or 8)
+    except (TypeError, ValueError):
+        duration = 0
+    if aspect not in jv.ASPECTS or not 3 <= duration <= 15:
+        return jsonify(error="Choose the shape and a length of 3 to 15 seconds."), 400
+    if client is None:
+        return jsonify(error="Add your API key to the .env file first."), 503
+    thumb = f"/files/output/{'no_qr/' if kind == 'no_qr' else ''}{key}.jpg?v={int(src.stat().st_mtime)}"
+    with lock:
+        job = new_job("video", name=key, video_kind=kind, style_id=style["id"], style=style["name"],
+                      aspect=aspect, duration=duration, submitted=True, thumb=thumb, video=None)
+    video_pool.submit(run_video_job, job)
+    return jsonify(job=job["id"], estimate_usd=jv.estimate_usd(duration))
+
+
+@app.get("/files/videos/<fname>")
+def files_videos(fname):
+    if not fname.endswith(".mp4"):
+        abort(404)
+    return send_from_directory(jv.VIDEO_DIR, fname, mimetype="video/mp4", max_age=3600,
+                               as_attachment=request.args.get("download") == "1")
 
 
 @app.post("/api/catalogue")

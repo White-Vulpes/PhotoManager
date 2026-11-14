@@ -70,7 +70,7 @@ body {
 }
 img { max-width: 100%; display: block; }
 [hidden] { display: none !important; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 6px; }
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
@@ -702,6 +702,68 @@ html, body { overflow-x: clip; }
   .cat-bar p b { color: var(--fg); font-family: var(--mono); }
 }
 
+/* ---------- videos ---------- */
+.vid-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start; }
+.vid-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 18px; align-items: start; }
+.vid-card { margin: 0; display: grid; gap: 8px; animation: rise .35s ease-out both; }
+.vid-card .frame { position: relative; border-radius: 14px; overflow: hidden; background: #0b0b0d; box-shadow: var(--shadow); }
+.vid-card video { display: block; width: 100%; height: 100%; object-fit: cover; background: #0b0b0d; }
+.vid-card .frame.tall { aspect-ratio: 9 / 16; }
+.vid-card .frame.wide { aspect-ratio: 16 / 9; }
+.vid-card .frame .filming {
+  position: absolute; inset: 0; display: grid; place-content: center; gap: 8px; text-align: center; color: #f3e7cf;
+  background: linear-gradient(115deg, rgba(10, 11, 14, .78) 30%, rgba(60, 48, 26, .7) 50%, rgba(10, 11, 14, .78) 70%) 0 0 / 300% 100%;
+  animation: glint 2.4s linear infinite; font-size: 13px;
+}
+.vid-card .frame .filming b { font: italic 500 22px var(--display); color: #ecd39f; }
+.vid-card .frame img.poster { width: 100%; height: 100%; object-fit: cover; opacity: .55; filter: blur(1px); }
+.vid-card figcaption { display: grid; gap: 2px; min-width: 0; }
+.vid-card .vn { font: 500 14px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vid-card .vm { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vid-card .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.vstyles {
+  position: sticky; top: 86px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r);
+  padding: 20px; display: grid; gap: 14px; box-shadow: var(--shadow);
+}
+.vstyles h3 { margin: 0; font: 500 22px/1.1 var(--display); }
+.vstyles h3 em { font-style: italic; color: var(--gold); }
+.vstyles .sub { margin: -6px 0 0; font-size: 13px; color: var(--muted); }
+.vs-list { display: grid; gap: 8px; }
+.vs-item { border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; background: var(--raised); display: grid; gap: 6px; }
+.vs-item b { font-weight: 600; font-size: 14px; }
+.vs-item p { margin: 0; font-size: 12.5px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.vs-item .acts { display: flex; gap: 6px; }
+.vs-item.editing { border-color: var(--gold); }
+.vs-form { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.vs-form label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.vs-form input, .vs-form textarea, .vmodal select {
+  border-radius: 10px; border: 1px solid var(--line-strong); background: var(--raised); padding: 10px 12px; min-width: 0; font-size: 14px;
+}
+.vs-form textarea { resize: vertical; min-height: 130px; line-height: 1.5; }
+.vs-form input:focus, .vs-form textarea:focus, .vmodal select:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+.vs-form .row2 { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+@media (max-width: 1080px) {
+  .vid-layout { grid-template-columns: minmax(0, 1fr); }
+  .vstyles { position: static; order: -1; box-shadow: none; }
+}
+.vmodal .modal-card { width: min(640px, 100%); overflow: auto; }
+.vmodal .vfield { display: grid; gap: 8px; }
+.vmodal .vfield > span { font-size: 13px; color: var(--muted); }
+.vopts { display: grid; gap: 8px; }
+.vopt {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: start; padding: 11px 12px; border-radius: 12px;
+  border: 1px solid var(--line-strong); background: var(--raised); cursor: pointer;
+}
+.vopt input { margin: 3px 0 0; accent-color: var(--gold); }
+.vopt b { font-size: 14px; }
+.vopt small { grid-column: 2; font-size: 12.5px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.vopt:has(input:checked) { border-color: var(--gold); background: var(--gold-soft); }
+.vmodal .vpiece { display: flex; gap: 12px; align-items: center; }
+.vmodal .vpiece img { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; background: var(--sunken); flex: none; }
+.vmodal .vpiece select { flex: 1; height: 42px; }
+.vest { margin: 0; font-size: 13.5px; color: var(--muted); }
+.vest b { color: var(--fg); font-family: var(--mono); }
+
 /* ---------- toast ---------- */
 .toasts {
   position: fixed; z-index: 60; display: grid; gap: 8px;
@@ -751,6 +813,7 @@ html, body { overflow-x: clip; }
     <a href="#collection" data-view="collection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg><span>Collection<small>Finished pieces</small></span><span class="badge" id="nb-collection"></span></a>
     <a href="#noqr" data-view="noqr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/><path d="M8.5 15.5 15.5 8.5"/></svg><span>No QR<small>Photos without a tag</small></span><span class="badge" id="nb-noqr"></span></a>
     <a href="#catalogue" data-view="catalogue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7.5L19 8v12.5H7z"/><path d="M14.5 3.5V8H19M10 12.5h6M10 16h6"/><path d="M4.5 6.5v15H15"/></svg><span>Catalogue PDF<small>Share designs</small></span><span class="badge" id="nb-catalogue"></span></a>
+    <a href="#videos" data-view="videos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5.5" width="13" height="13" rx="2"/><path d="m16.5 10 4-2.5v9l-4-2.5"/></svg><span>Videos<small>1080p product films</small></span><span class="badge" id="nb-videos"></span></a>
   </nav>
   <div class="side-foot" id="side-foot"></div>
 </aside>
@@ -901,6 +964,36 @@ html, body { overflow-x: clip; }
     <div class="empty" id="grid-empty" hidden><b>No finished pieces yet.</b> Retouched photographs collect here, named by their QR ID.</div>
   </section>
 
+  <!-- videos -->
+  <section aria-labelledby="vid-h" id="vid-sec" data-view="videos">
+    <div class="sec-head">
+      <h2 id="vid-h">Product <em>videos</em></h2>
+      <span class="count" id="vid-count"></span>
+      <div class="grow"></div>
+      <button class="btn primary" type="button" id="vid-new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5.5" width="13" height="13" rx="2"/><path d="m16.5 10 4-2.5v9l-4-2.5"/></svg>Make a video</button>
+    </div>
+    <p class="lede">Short 1080p films made from a piece's retouched photo, tall for reels and status or wide for
+      the website. Each style below is your own prompt; the jewellery itself is always kept exactly as it is.</p>
+    <div class="vid-layout">
+      <div>
+        <div class="vid-grid" id="vid-grid"></div>
+        <div class="empty" id="vid-empty" hidden><b>No videos yet.</b> Open a piece and choose <b>Make a video</b>,
+          or use the button above. A video takes about a minute.</div>
+      </div>
+      <aside class="vstyles" aria-labelledby="vs-h">
+        <h3 id="vs-h">Your video <em>styles</em></h3>
+        <p class="sub">Write how the video should look: the motion, camera, light, mood and music.</p>
+        <div class="vs-list" id="vs-list"></div>
+        <form class="vs-form" id="vs-form" novalidate>
+          <label for="vs-name">Style name<input id="vs-name" maxlength="60" placeholder="e.g. Golden hour spin" autocomplete="off"></label>
+          <label for="vs-prompt">Prompt<textarea id="vs-prompt" maxlength="4000" placeholder="The ring turns slowly on a mirror surface while warm light sweeps across it… soft piano music."></textarea></label>
+          <p class="hint" id="vs-hint"></p>
+          <div class="row2"><button class="btn" type="button" id="vs-cancel" hidden>Cancel</button><button class="btn primary" type="submit" id="vs-save">Add style</button></div>
+        </form>
+      </aside>
+    </div>
+  </section>
+
   <!-- catalogue -->
   <section aria-labelledby="cat-h" id="cat-sec" data-view="catalogue">
     <div class="sec-head">
@@ -1007,6 +1100,7 @@ html, body { overflow-x: clip; }
         <button class="btn" type="button" id="lb-redo">Regenerate</button>
       </div>
       <p class="lb-note">The current image moves to <span class="mono">output/old</span>, so nothing is lost.</p>
+      <button class="btn" type="button" id="lb-video"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5.5" width="13" height="13" rx="2"/><path d="m16.5 10 4-2.5v9l-4-2.5"/></svg>Make a video</button>
       <div class="lb-delete">
         <button class="btn danger" type="button" id="lb-delete" data-label="Delete piece"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.8h5V7M6.5 7l.9 12.2h9.2L17.5 7M10.2 10.5v5.5M13.8 10.5v5.5"/></svg><span>Delete piece</span></button>
         <p class="lb-note">Removes the retouched photo and your original. You can undo it, and it stays in <span class="mono">trash/</span> for 30 days.</p>
@@ -1050,6 +1144,31 @@ html, body { overflow-x: clip; }
 
 </div><!-- .page -->
 </div><!-- .shell -->
+
+<div class="modal vmodal" id="video-modal" hidden role="dialog" aria-modal="true" aria-labelledby="vmod-h">
+  <form class="modal-card" id="vmod-form" novalidate>
+    <div class="modal-head">
+      <div><p class="eyebrow">1080p video</p><h2 id="vmod-h">Make a <em>video</em></h2></div>
+      <button class="icon-btn" type="button" id="vmod-close" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="vfield"><span>Piece</span>
+      <div class="vpiece"><img id="vmod-img" alt=""><label for="vmod-piece" class="eyebrow" style="position:absolute;left:-9999px">Piece</label><select id="vmod-piece"></select></div>
+    </div>
+    <div class="vfield"><span>Style</span><div class="vopts" id="vmod-styles"></div></div>
+    <div class="vfield"><span>Shape</span>
+      <div class="seg" id="vmod-aspect" role="group" aria-label="Shape"></div>
+    </div>
+    <div class="vfield"><span>Length</span>
+      <div class="seg" id="vmod-dur" role="group" aria-label="Length"></div>
+    </div>
+    <div class="modal-foot">
+      <p class="vest" id="vmod-est"></p>
+      <button class="btn primary" type="submit" id="vmod-go">Make video</button>
+    </div>
+  </form>
+</div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
@@ -1204,8 +1323,9 @@ html, body { overflow-x: clip; }
   /* ---------- live bench ---------- */
   const STEPS_NEW = [["reading_qr", "Reading tag"], ["framing", "Framing"], ["retouching", "Retouching"], ["finish", "Finished"]];
   const STEPS_REDO = [["framing", "Framing"], ["retouching", "Retouching"], ["finish", "Finished"]];
+  const STEPS_VIDEO = [["filming", "Filming"], ["saving", "Saving"], ["finish", "Ready"]];
   function stepState(job) {
-    const steps = job.kind === "redo" ? STEPS_REDO : STEPS_NEW;
+    const steps = job.kind === "redo" ? STEPS_REDO : job.kind === "video" ? STEPS_VIDEO : STEPS_NEW;
     const order = steps.map(s => s[0]);
     let active = -1, doneUpTo = -1;
     const st = job.status, stage = job.stage;
@@ -1221,13 +1341,15 @@ html, body { overflow-x: clip; }
   function chipFor(job, st) {
     if (job.status === "queued") return [st.api_ready ? "Queued" : "Waiting for API key", ""];
     if (job.status === "working") {
-      const t = { reading_qr: "Reading tag", qr: "Tag found", no_qr: "No tag found", framing: "Framing", retouching: "Retouching" }[job.stage] || "Working";
+      const t = { reading_qr: "Reading tag", qr: "Tag found", no_qr: "No tag found", framing: "Framing", retouching: "Retouching", filming: "Filming", saving: "Saving" }[job.stage] || "Working";
       return [t, "working"];
     }
+    if (job.kind === "video" && job.status === "done") return ["Video ready", "done"];
     return ({ done: ["Finished", "done"], no_qr: ["Needs QR ID", "no_qr"], duplicate: ["Already in collection", ""], failed: ["Failed", "failed"] })[job.status] || [job.status, ""];
   }
   function jobTitle(job) {
     if (job.kind === "redo") return job.name;
+    if (job.kind === "video") return `${job.name} · video`;
     return job.qr_id || job.name || job.file;
   }
   function createJob() {
@@ -1254,6 +1376,7 @@ html, body { overflow-x: clip; }
 
     const bits = [];
     if (job.kind === "redo") bits.push(`Regenerating in ${esc(styleLabel(job.style))}`);
+    else if (job.kind === "video") bits.push(`${esc(job.style)} · ${job.aspect === "9:16" ? "tall" : "wide"} · ${job.duration}s`);
     else if (job.file && (job.qr_id || job.status !== "queued")) bits.push(`<span class="mono">${esc(job.file)}</span>`);
     else if (job.file) bits.push(`<span class="mono">${esc(job.file)}</span>`);
     bits.push(`<span class="elapsed mono" data-start="${job.started || ""}" data-end="${job.finished || ""}"></span>`);
@@ -1278,11 +1401,16 @@ html, body { overflow-x: clip; }
     err.hidden = !job.error; err.textContent = job.error || "";
 
     const acts = el.querySelector(".job-actions");
-    const key = job.status + (job.output || "");
+    const key = job.status + (job.output || "") + (job.video || "");
     if (acts.dataset.key !== key) {
       acts.dataset.key = key;
       acts.innerHTML = "";
-      if (job.status === "done" && job.output) {
+      if (job.kind === "video" && job.status === "done") {
+        const b = document.createElement("button");
+        b.className = "btn small"; b.type = "button"; b.textContent = "Watch";
+        b.addEventListener("click", () => { setView("videos"); });
+        acts.appendChild(b);
+      } else if (job.status === "done" && job.output) {
         const b = document.createElement("button");
         b.className = "btn small"; b.type = "button"; b.textContent = "View";
         b.addEventListener("click", () => openByName(job.name || job.qr_id));
@@ -1385,6 +1513,7 @@ html, body { overflow-x: clip; }
 
     if (!$("#lb").hidden) refreshLightbox();
     renderCatalogue();
+    renderVideos();
   }
 
   /* ---------- tag details form (scan / paste / type) ---------- */
@@ -1681,9 +1810,11 @@ html, body { overflow-x: clip; }
         <a class="btn small dl" href="#">${DL_ICON}<span>Download</span></a>
         <a class="btn small dl-details" href="#">With details</a>
         <button class="btn small redo" type="button">Regenerate</button>
+        <button class="btn small vid" type="button">Video</button>
       </div>
       <button class="btn small danger" type="button" data-label="Delete photo">${TRASH_ICON}<span>Delete photo</span></button>`;
     armDelete(del.querySelector(".danger"), () => deleteItem("needs_id", el.dataset.key, el.dataset.key));
+    del.querySelector(".vid").addEventListener("click", () => openVideo("no_qr", el.dataset.key));
     del.querySelector(".dl-details").addEventListener("click", e => {
       if (e.currentTarget.classList.contains("off")) { e.preventDefault(); toast(e.currentTarget.title); }
     });
@@ -1947,6 +2078,7 @@ html, body { overflow-x: clip; }
     collection: ["The <em>collection</em>", "Collection"],
     noqr: ["No <em>QR</em>", "No QR"],
     catalogue: ["Catalogue <em>PDF</em>", "Catalogue PDF"],
+    videos: ["Product <em>videos</em>", "Videos"],
   };
   let view = null;
   function setView(v, opts = {}) {
@@ -1964,6 +2096,7 @@ html, body { overflow-x: clip; }
     closeNav();
     if (changed && !opts.keepScroll) window.scrollTo(0, 0);
     if (v === "catalogue") renderCatalogue();
+    if (v === "videos") { loadVStyles(); renderVideos(); }
   }
   window.addEventListener("popstate", () => setView(location.hash.slice(1), { fromHash: true }));
   document.querySelectorAll(".side-nav a").forEach(a => a.addEventListener("click", e => {
@@ -1997,6 +2130,8 @@ html, body { overflow-x: clip; }
     $("#nb-noqr").textContent = st.counts.needs_id || "";
     $("#nb-noqr").classList.add("attn");
     $("#nb-catalogue").textContent = cat.sel.size || "";
+    const filming = st.jobs.filter(j => j.kind === "video" && ["queued", "working"].includes(j.status)).length;
+    $("#nb-videos").textContent = filming ? `${filming} …` : "";
   }
 
   /* ---------- catalogue PDF ---------- */
@@ -2130,6 +2265,192 @@ html, body { overflow-x: clip; }
     finally { btns.forEach(b => { delete b.dataset.busy; b.textContent = "Create PDF"; b.disabled = !cat.sel.size; }); }
   }
   document.querySelectorAll(".cat-make").forEach(b => b.addEventListener("click", makePdf));
+
+  /* ---------- videos ---------- */
+  const V = { styles: null, aspects: {}, durations: [5, 8, 10, 15], usd: 0.104, editing: null, kind: "piece", key: "",
+              aspect: "9:16", duration: 8, styleId: null };
+  try {
+    const o = JSON.parse(localStorage.getItem("atelier-video") || "{}");
+    if (o.aspect) V.aspect = o.aspect;
+    if (o.duration) V.duration = o.duration;
+    if (o.styleId) V.styleId = o.styleId;
+  } catch (e) {}
+  const saveV = () => { try { localStorage.setItem("atelier-video", JSON.stringify({ aspect: V.aspect, duration: V.duration, styleId: V.styleId })); } catch (e) {} };
+  async function loadVStyles(force) {
+    if (V.styles && !force) { renderVStyles(); return V.styles; }
+    try {
+      const d = await api("/api/video-styles");
+      V.styles = d.styles; V.aspects = d.aspects; V.durations = d.durations; V.usd = d.usd_per_second;
+    } catch (err) { toast(err.message, true); V.styles = V.styles || []; }
+    renderVStyles();
+    return V.styles;
+  }
+  function renderVStyles() {
+    const list = $("#vs-list");
+    list.innerHTML = "";
+    if (!V.styles || !V.styles.length) {
+      list.innerHTML = `<p class="hint">No styles yet. Add your first one below.</p>`;
+      return;
+    }
+    V.styles.forEach(st => {
+      const it = document.createElement("div");
+      it.className = "vs-item" + (V.editing === st.id ? " editing" : "");
+      it.innerHTML = `<b></b><p></p><div class="acts"><button class="btn small edit" type="button">Edit</button>
+        <button class="btn small danger" type="button" data-label="Delete">${TRASH_ICON}<span>Delete</span></button></div>`;
+      it.querySelector("b").textContent = st.name;
+      it.querySelector("p").textContent = st.prompt;
+      it.querySelector(".edit").addEventListener("click", () => {
+        V.editing = st.id; $("#vs-name").value = st.name; $("#vs-prompt").value = st.prompt;
+        $("#vs-save").textContent = "Save changes"; $("#vs-cancel").hidden = false; $("#vs-hint").textContent = "";
+        renderVStyles(); $("#vs-prompt").focus();
+      });
+      armDelete(it.querySelector(".danger"), async () => {
+        try {
+          const d = await api("/api/video-styles/delete", { method: "POST", body: JSON.stringify({ id: st.id }) });
+          V.styles = d.styles; if (V.editing === st.id) resetVForm();
+          renderVStyles(); toast(`Style “${st.name}” deleted.`);
+        } catch (err) { toast(err.message, true); }
+      });
+      list.appendChild(it);
+    });
+  }
+  function resetVForm() {
+    V.editing = null; $("#vs-name").value = ""; $("#vs-prompt").value = "";
+    $("#vs-save").textContent = "Add style"; $("#vs-cancel").hidden = true; $("#vs-hint").textContent = "";
+  }
+  $("#vs-cancel").addEventListener("click", () => { resetVForm(); renderVStyles(); });
+  $("#vs-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const hint = $("#vs-hint"); hint.className = "hint"; hint.textContent = "";
+    const btn = $("#vs-save"); btn.disabled = true;
+    try {
+      const d = await api("/api/video-styles", { method: "POST", body: JSON.stringify({
+        id: V.editing, name: $("#vs-name").value, prompt: $("#vs-prompt").value }) });
+      V.styles = d.styles;
+      toast(V.editing ? `Style “${d.style.name}” saved.` : `Style “${d.style.name}” added.`);
+      resetVForm(); renderVStyles();
+    } catch (err) { hint.className = "hint err"; hint.textContent = err.message; }
+    finally { btn.disabled = false; }
+  });
+
+  function vidMeta(v) {
+    const mb = v.size ? ` · ${(v.size / 1048576).toFixed(1)} MB` : "";
+    return `${v.style} · ${v.aspect === "9:16" ? "tall" : "wide"} · ${v.duration}s${mb}`;
+  }
+  function renderVideos() {
+    if (!S.lib || view !== "videos") return;
+    const vids = S.lib.videos || [];
+    const pending = (S.st?.jobs || []).filter(j => j.kind === "video" && ["queued", "working"].includes(j.status))
+      .map(j => ({ pending: true, key: "job:" + j.id, name: j.name, style: j.style, aspect: j.aspect, duration: j.duration, poster: j.thumb, status: j.status }));
+    const items = pending.concat(vids.map(v => ({ ...v, key: v.file })));
+    reconcile($("#vid-grid"), items, i => i.key, i => {
+      const f = document.createElement("figure");
+      f.className = "vid-card";
+      if (i.pending) {
+        f.innerHTML = `<div class="frame"><img class="poster" alt=""><div class="filming"><b>Filming…</b><span></span></div></div>
+          <figcaption><span class="vn"></span><span class="vm"></span></figcaption>`;
+      } else {
+        f.innerHTML = `<div class="frame"><video controls playsinline preload="metadata"></video></div>
+          <figcaption><span class="vn"></span><span class="vm"></span></figcaption>
+          <div class="acts"><a class="btn small dl" href="#">${DL_ICON}<span>Download</span></a>
+            <button class="btn small danger" type="button" data-label="Delete">${TRASH_ICON}<span>Delete</span></button></div>`;
+        armDelete(f.querySelector(".danger"), () => deleteItem("video", f.dataset.key, "Video"));
+      }
+      return f;
+    }, (el, i) => {
+      const frame = el.querySelector(".frame");
+      frame.className = "frame " + (i.aspect === "16:9" ? "wide" : "tall");
+      el.querySelector(".vn").textContent = i.name;
+      el.querySelector(".vm").textContent = i.pending ? `${i.style} · ${i.duration}s` : vidMeta(i);
+      if (i.pending) {
+        setImg(el.querySelector("img.poster"), i.poster);
+        el.querySelector(".filming span").textContent = i.status === "queued" ? "Waiting for the video before it" : "About a minute";
+      } else {
+        const vid = el.querySelector("video");
+        if (vid.dataset.src !== i.url) { vid.dataset.src = i.url; if (i.poster) vid.poster = i.poster; vid.src = i.url; }
+        el.querySelector(".dl").href = i.url + "?download=1";
+        el.querySelector(".dl").setAttribute("download", i.file);
+      }
+    });
+    $("#vid-count").textContent = vids.length ? `${vids.length} video${vids.length > 1 ? "s" : ""}` : "";
+    $("#vid-empty").hidden = items.length > 0;
+  }
+
+  /* make-a-video modal */
+  function vPieces() {
+    if (!S.lib) return [];
+    return S.lib.collection.map(c => ({ kind: "piece", key: c.name, label: c.name, url: c.url }))
+      .concat(S.lib.needs_id.map(n => ({ kind: "no_qr", key: n.stem,
+        label: `${n.new_product ? npLabel(n.new_product) + " · " : ""}${n.stem} (no QR)`, url: n.url })));
+  }
+  function vEstimate() {
+    const usd = (V.usd * V.duration).toFixed(2);
+    $("#vmod-est").innerHTML = `About <b>$${usd}</b> for ${V.duration} s at 1080p · takes about a minute`;
+  }
+  function renderVModal() {
+    const pieces = vPieces();
+    const sel = $("#vmod-piece");
+    sel.innerHTML = pieces.map(pc => `<option value="${pc.kind}:${esc(pc.key)}">${esc(pc.label)}</option>`).join("");
+    sel.value = `${V.kind}:${V.key}`;
+    if (sel.selectedIndex < 0 && pieces.length) { sel.selectedIndex = 0; [V.kind, V.key] = [pieces[0].kind, pieces[0].key]; }
+    const cur = pieces.find(pc => pc.kind === V.kind && pc.key === V.key);
+    setImg($("#vmod-img"), cur ? cur.url : "");
+    const box = $("#vmod-styles");
+    if (!V.styles || !V.styles.length) {
+      box.innerHTML = `<p class="hint">You have no video styles yet. <a href="#videos" id="vmod-tostyles">Add one in Videos</a>.</p>`;
+      $("#vmod-tostyles").addEventListener("click", e => { e.preventDefault(); closeVideo(); setView("videos"); $("#vs-name").focus(); });
+    } else {
+      if (!V.styles.some(x => x.id === V.styleId)) V.styleId = V.styles[0].id;
+      box.innerHTML = V.styles.map(x => `<label class="vopt"><input type="radio" name="vstyle" value="${esc(x.id)}" ${x.id === V.styleId ? "checked" : ""}>
+        <b>${esc(x.name)}</b><small>${esc(x.prompt)}</small></label>`).join("");
+      box.querySelectorAll("input").forEach(r => r.addEventListener("change", () => { V.styleId = r.value; saveV(); }));
+    }
+    $("#vmod-aspect").innerHTML = Object.entries(V.aspects).map(([k, label]) =>
+      `<button type="button" data-v="${k}" aria-pressed="${k === V.aspect}">${esc(label)}</button>`).join("");
+    $("#vmod-aspect").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { V.aspect = b.dataset.v; saveV(); renderVModal(); }));
+    $("#vmod-dur").innerHTML = V.durations.map(d => `<button type="button" data-v="${d}" aria-pressed="${d === V.duration}">${d} s</button>`).join("");
+    $("#vmod-dur").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { V.duration = +b.dataset.v; saveV(); renderVModal(); }));
+    $("#vmod-go").disabled = !pieces.length || !V.styles || !V.styles.length;
+    vEstimate();
+  }
+  let vLastFocus = null;
+  async function openVideo(kind, key) {
+    if (kind) { V.kind = kind; V.key = key; }
+    vLastFocus = document.activeElement;
+    await loadVStyles();
+    if (!V.aspects["9:16"]) V.aspects = { "9:16": "Tall · reels & status", "16:9": "Wide · website" };
+    if (!(V.aspect in V.aspects)) V.aspect = "9:16";
+    if (!V.durations.includes(V.duration)) V.duration = 8;
+    renderVModal();
+    $("#video-modal").hidden = false; document.body.style.overflow = "hidden";
+    $("#vmod-close").focus();
+  }
+  function closeVideo() {
+    $("#video-modal").hidden = true;
+    if ($("#lb").hidden) document.body.style.overflow = "";
+    if (vLastFocus) vLastFocus.focus({ preventScroll: true });
+  }
+  $("#vmod-piece").addEventListener("change", e => { const [k, ...rest] = e.target.value.split(":"); V.kind = k; V.key = rest.join(":"); renderVModal(); });
+  $("#vmod-close").addEventListener("click", closeVideo);
+  $("#video-modal").addEventListener("click", e => { if (e.target === e.currentTarget) closeVideo(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#video-modal").hidden) { e.stopImmediatePropagation(); closeVideo(); } }, true);
+  $("#vmod-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const btn = $("#vmod-go"); btn.disabled = true;
+    try {
+      await api("/api/video", { method: "POST", body: JSON.stringify({ kind: V.kind, key: V.key, style_id: V.styleId,
+        aspect: V.aspect, duration: V.duration }) });
+      const style = (V.styles.find(x => x.id === V.styleId) || {}).name || "";
+      toast(`Filming ${V.key} in “${style}”. It appears in Videos in about a minute.`);
+      closeVideo();
+      if (!$("#lb").hidden) closeLb();
+      setView("videos");
+      poll(true);
+    } catch (err) { toast(err.message, true); }
+    finally { btn.disabled = false; }
+  });
+  $("#vid-new").addEventListener("click", () => openVideo());
+  $("#lb-video").addEventListener("click", () => { const c = S.lbList[S.lbIndex]; if (c) openVideo("piece", c.name); });
 
   /* ---------- polling ---------- */
   let timer = null;
