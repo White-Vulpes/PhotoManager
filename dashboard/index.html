@@ -758,9 +758,30 @@ html, body { overflow-x: clip; }
 .vopt b { font-size: 14px; }
 .vopt small { grid-column: 2; font-size: 12.5px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .vopt:has(input:checked) { border-color: var(--gold); background: var(--gold-soft); }
-.vmodal .vpiece { display: flex; gap: 12px; align-items: center; }
-.vmodal .vpiece img { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; background: var(--sunken); flex: none; }
-.vmodal .vpiece select { flex: 1; height: 42px; }
+.vpick-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.vpick-tools .search { width: min(200px, 100%); height: 36px; }
+.vpick-tools .seg button { height: 28px; padding: 0 12px; }
+.vpick {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px;
+  max-height: 290px; overflow-y: auto; padding: 4px; margin: 0 -4px; overscroll-behavior: contain;
+}
+.vpick button { display: grid; gap: 5px; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; min-width: 0; }
+.vpick .ph { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--sunken); outline: 2px solid transparent; outline-offset: 2px; transition: outline-color .15s; }
+.vpick .ph img { width: 100%; height: 100%; object-fit: cover; }
+.vpick .tick {
+  position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 50%; display: none; place-items: center;
+  background: var(--gold); color: var(--on-gold);
+}
+.vpick .tick svg { width: 12px; height: 12px; }
+.vpick .nm { font: 500 11.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vpick .nm.soft { font-family: var(--body); color: var(--muted); }
+.vpick button[aria-selected="true"] .ph { outline-color: var(--gold); }
+.vpick button[aria-selected="true"] .tick { display: grid; }
+.vpick button:focus-visible { outline: none; }
+.vpick button:focus-visible .ph { outline-color: var(--gold-hi); }
+.vpick-empty { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--muted); padding: 8px 2px; }
+.vchosen { margin: 0; font-size: 13px; color: var(--muted); }
+.vchosen b { color: var(--fg); font-family: var(--mono); font-weight: 500; }
 .vest { margin: 0; font-size: 13.5px; color: var(--muted); }
 .vest b { color: var(--fg); font-family: var(--mono); }
 
@@ -1154,7 +1175,17 @@ html, body { overflow-x: clip; }
       </button>
     </div>
     <div class="vfield"><span>Piece</span>
-      <div class="vpiece"><img id="vmod-img" alt=""><label for="vmod-piece" class="eyebrow" style="position:absolute;left:-9999px">Piece</label><select id="vmod-piece"></select></div>
+      <div class="vpick-tools">
+        <label for="vmod-search" class="eyebrow" style="position:absolute;left:-9999px">Search pieces</label>
+        <input id="vmod-search" class="search" type="search" placeholder="Search ID" autocomplete="off">
+        <div class="seg" id="vmod-filter" role="group" aria-label="Show">
+          <button type="button" data-f="all" aria-pressed="true">All</button>
+          <button type="button" data-f="qr" aria-pressed="false">With QR</button>
+          <button type="button" data-f="noqr" aria-pressed="false">No QR</button>
+        </div>
+      </div>
+      <div class="vpick" id="vmod-pick" role="listbox" aria-label="Piece"></div>
+      <p class="vchosen" id="vmod-chosen"></p>
     </div>
     <div class="vfield"><span>Style</span><div class="vopts" id="vmod-styles"></div></div>
     <div class="vfield"><span>Shape</span>
@@ -2379,9 +2410,9 @@ html, body { overflow-x: clip; }
   /* make-a-video modal */
   function vPieces() {
     if (!S.lib) return [];
-    return S.lib.collection.map(c => ({ kind: "piece", key: c.name, label: c.name, url: c.url }))
-      .concat(S.lib.needs_id.map(n => ({ kind: "no_qr", key: n.stem,
-        label: `${n.new_product ? npLabel(n.new_product) + " · " : ""}${n.stem} (no QR)`, url: n.url })));
+    return S.lib.collection.map(c => ({ kind: "piece", key: c.name, label: c.name, url: c.url, qr: true }))
+      .concat(S.lib.needs_id.map(n => ({ kind: "no_qr", key: n.stem, qr: false,
+        label: n.new_product ? npLabel(n.new_product) : n.stem, url: n.url })));
   }
   function vEstimate() {
     const usd = (V.usd * V.duration).toFixed(2);
@@ -2389,12 +2420,7 @@ html, body { overflow-x: clip; }
   }
   function renderVModal() {
     const pieces = vPieces();
-    const sel = $("#vmod-piece");
-    sel.innerHTML = pieces.map(pc => `<option value="${pc.kind}:${esc(pc.key)}">${esc(pc.label)}</option>`).join("");
-    sel.value = `${V.kind}:${V.key}`;
-    if (sel.selectedIndex < 0 && pieces.length) { sel.selectedIndex = 0; [V.kind, V.key] = [pieces[0].kind, pieces[0].key]; }
-    const cur = pieces.find(pc => pc.kind === V.kind && pc.key === V.key);
-    setImg($("#vmod-img"), cur ? cur.url : "");
+    showChosen(pieces);
     const box = $("#vmod-styles");
     if (!V.styles || !V.styles.length) {
       box.innerHTML = `<p class="hint">You have no video styles yet. <a href="#videos" id="vmod-tostyles">Add one in Videos</a>.</p>`;
@@ -2410,12 +2436,55 @@ html, body { overflow-x: clip; }
     $("#vmod-aspect").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { V.aspect = b.dataset.v; saveV(); renderVModal(); }));
     $("#vmod-dur").innerHTML = V.durations.map(d => `<button type="button" data-v="${d}" aria-pressed="${d === V.duration}">${d} s</button>`).join("");
     $("#vmod-dur").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { V.duration = +b.dataset.v; saveV(); renderVModal(); }));
-    $("#vmod-go").disabled = !pieces.length || !V.styles || !V.styles.length;
+    $("#vmod-go").disabled = !pieces.some(pc => pc.kind === V.kind && pc.key === V.key) || !V.styles || !V.styles.length;
     vEstimate();
   }
+  /* the piece picker: photos to tap, with search and a QR / no-QR filter */
+  const VP = { q: "", f: "all" };
+  function showChosen(pieces) {
+    const cur = (pieces || vPieces()).find(pc => pc.kind === V.kind && pc.key === V.key);
+    $("#vmod-chosen").innerHTML = cur ? `Selected: <b>${esc(cur.label)}</b>${cur.qr ? "" : " (no QR)"}` : "Tap a photo to choose the piece.";
+  }
+  function renderVPick(scrollToSelected) {
+    const q = VP.q.trim().toLowerCase();
+    const pieces = vPieces().filter(pc => (VP.f === "all" || (VP.f === "qr") === pc.qr)
+      && (!q || pc.key.toLowerCase().includes(q) || pc.label.toLowerCase().includes(q)));
+    const box = $("#vmod-pick");
+    box.innerHTML = pieces.length ? "" : `<p class="vpick-empty">Nothing matches.</p>`;
+    pieces.forEach(pc => {
+      const b = document.createElement("button");
+      b.type = "button"; b.setAttribute("role", "option");
+      b.dataset.kind = pc.kind; b.dataset.key = pc.key;
+      b.setAttribute("aria-selected", String(pc.kind === V.kind && pc.key === V.key));
+      b.innerHTML = `<span class="ph"><img alt="" loading="lazy"><span class="tick">${CHECK}</span></span><span class="nm"></span>`;
+      b.querySelector("img").src = pc.url;
+      b.querySelector("img").alt = pc.label;
+      const nm = b.querySelector(".nm");
+      nm.textContent = pc.qr ? pc.label : `${pc.label} · no QR`;
+      nm.classList.toggle("soft", !pc.qr);
+      b.addEventListener("click", () => {
+        V.kind = pc.kind; V.key = pc.key;
+        box.querySelectorAll("button").forEach(x => x.setAttribute("aria-selected", String(x === b)));
+        showChosen();
+        $("#vmod-go").disabled = !V.styles || !V.styles.length;
+      });
+      box.appendChild(b);
+    });
+    if (scrollToSelected) {
+      const on = box.querySelector('[aria-selected="true"]');
+      if (on) requestAnimationFrame(() => { box.scrollTop = on.offsetTop - box.offsetTop - 8; });
+    }
+  }
+  $("#vmod-search").addEventListener("input", e => { VP.q = e.target.value; renderVPick(); });
+  document.querySelectorAll("#vmod-filter button").forEach(b => b.addEventListener("click", () => {
+    VP.f = b.dataset.f;
+    document.querySelectorAll("#vmod-filter button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    renderVPick();
+  }));
   let vLastFocus = null;
   async function openVideo(kind, key) {
-    if (kind) { V.kind = kind; V.key = key; }
+    if (kind) { V.kind = kind; V.key = key; } else { V.key = ""; }
+    VP.q = ""; $("#vmod-search").value = "";
     vLastFocus = document.activeElement;
     await loadVStyles();
     if (!V.aspects["9:16"]) V.aspects = { "9:16": "Tall · reels & status", "16:9": "Wide · website" };
@@ -2423,6 +2492,7 @@ html, body { overflow-x: clip; }
     if (!V.durations.includes(V.duration)) V.duration = 8;
     renderVModal();
     $("#video-modal").hidden = false; document.body.style.overflow = "hidden";
+    renderVPick(true);
     $("#vmod-close").focus();
   }
   function closeVideo() {
@@ -2430,7 +2500,6 @@ html, body { overflow-x: clip; }
     if ($("#lb").hidden) document.body.style.overflow = "";
     if (vLastFocus) vLastFocus.focus({ preventScroll: true });
   }
-  $("#vmod-piece").addEventListener("change", e => { const [k, ...rest] = e.target.value.split(":"); V.kind = k; V.key = rest.join(":"); renderVModal(); });
   $("#vmod-close").addEventListener("click", closeVideo);
   $("#video-modal").addEventListener("click", e => { if (e.target === e.currentTarget) closeVideo(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#video-modal").hidden) { e.stopImmediatePropagation(); closeVideo(); } }, true);
