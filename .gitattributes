@@ -1,0 +1,6 @@
+# Keep Unix line endings: these files run on the Mac mini
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.ttf binary
