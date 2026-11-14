@@ -3,6 +3,13 @@
 # Works whether it runs as the launchd service or was started by hand.
 cd "$(dirname "$0")/.." || exit 1
 PORT=8765
+# let a video that is being made finish first (up to 5 minutes); any still
+# unfinished after that are started again automatically when Atelier comes back
+for i in $(seq 1 60); do
+    ls videos/.pending/*.json >/dev/null 2>&1 || break
+    [ "$i" = 1 ] && echo "Waiting for the video being made to finish..."
+    sleep 5
+done
 PID=$(lsof -ti tcp:$PORT -sTCP:LISTEN)
 [ -n "$PID" ] && kill $PID
 for i in $(seq 1 20); do sleep 0.5; lsof -ti tcp:$PORT -sTCP:LISTEN >/dev/null || break; done

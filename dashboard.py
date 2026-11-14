@@ -275,9 +275,49 @@ def run_job(job: dict):
             by_file.pop(job["file"].lower(), None)
 
 
+# Video jobs are also kept on disk (videos/.pending/<job>.json) until they finish,
+# so a restart of the dashboard never loses one: unfinished ones start again.
+PENDING_VIDEO_DIR = jv.VIDEO_DIR / ".pending"
+PENDING_FIELDS = ("name", "video_kind", "style_id", "style", "aspect", "duration", "thumb", "created")
+
+
+def _pending_file(job: dict) -> Path:
+    return PENDING_VIDEO_DIR / f"{job['id']}.json"
+
+
+def queue_video(job: dict) -> None:
+    PENDING_VIDEO_DIR.mkdir(parents=True, exist_ok=True)
+    _pending_file(job).write_text(json.dumps({k: job.get(k) for k in PENDING_FIELDS}), encoding="utf-8")
+    video_pool.submit(run_video_job, job)
+
+
+def resume_videos() -> int:
+    """Start again the videos that were still being made when the dashboard stopped."""
+    if not PENDING_VIDEO_DIR.exists():
+        return 0
+    n = 0
+    for f in sorted(PENDING_VIDEO_DIR.glob("*.json"), key=lambda f: f.stat().st_mtime):
+        try:
+            saved = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            f.unlink(missing_ok=True)
+            continue
+        f.unlink(missing_ok=True)
+        with lock:
+            job = new_job("video", **{k: saved.get(k) for k in PENDING_FIELDS if k != "created"},
+                          submitted=True, video=None, resumed=True)
+        print(f"  resuming video of {job['name']} ({job['style']})", flush=True)
+        queue_video(job)
+        n += 1
+    return n
+
+
 def run_video_job(job: dict):
     with lock:
         job["status"], job["stage"], job["started"] = "working", "filming", time.time()
+    jp.log({"source": f"{job['name']}.jpg", "qr_id": job["name"], "status": "video_start", "output": "",
+            "note": f"video style={job.get('style')} {job['aspect']} {job['duration']}s"
+                    + (" (resumed after a restart)" if job.get("resumed") else "")})
     try:
         style = jv.get_style(job["style_id"])
         if style is None:
@@ -301,6 +341,10 @@ def run_video_job(job: dict):
         job["error"] = res.get("error")
         job["video"] = res.get("video")
         job["finished"] = time.time()
+    _pending_file(job).unlink(missing_ok=True)
+    if res["status"] == "failed":
+        jp.log({"source": f"{job['name']}.jpg", "qr_id": job["name"], "status": "failed", "output": "",
+                "note": f"video: {res.get('error')}"})
 
 
 def scanner():
@@ -992,7 +1036,7 @@ def api_video():
     with lock:
         job = new_job("video", name=key, video_kind=kind, style_id=style["id"], style=style["name"],
                       aspect=aspect, duration=duration, submitted=True, thumb=thumb, video=None)
-    video_pool.submit(run_video_job, job)
+    queue_video(job)
     return jsonify(job=job["id"], estimate_usd=jv.estimate_usd(duration))
 
 
@@ -1169,6 +1213,7 @@ def main():
     purge_trash()
     threading.Thread(target=scanner, daemon=True).start()
     threading.Thread(target=new_product_resolver, daemon=True).start()
+    resume_videos()
     url = f"http://{HOST}:{PORT}"
     if PRODUCTION and not PASSWORD:
         print("  WARNING: ATELIER_PASSWORD is not set - anyone who can reach this server can use it.")
