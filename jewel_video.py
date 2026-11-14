@@ -108,12 +108,27 @@ def get_style(style_id: str) -> dict | None:
 
 
 # --- Generation ------------------------------------------------------------------
-def build_prompt(prompt: str) -> str:
-    return RULES.format(prompt=prompt.strip())
+MAX_TOTAL_SECONDS = 30                 # an extended video can grow to this
+MAX_UPLOAD_SECONDS = 15                # longest clip Google accepts as an uploaded video to extend
+
+
+def build_prompt(prompt: str, heading: str = "STYLE AND MOTION") -> str:
+    return RULES.replace("STYLE AND MOTION:", f"{heading}:").format(prompt=prompt.strip())
+
+
+def build_extend_prompt(scene: str) -> str:
+    return build_prompt(
+        "Keep the existing video exactly as it is, then continue it smoothly into this next "
+        "scene with the same piece of jewellery:\n" + scene.strip(), heading="CONTINUE THE VIDEO")
 
 
 def estimate_usd(duration: int) -> float:
     return round(USD_PER_SECOND * duration, 2)
+
+
+_unavailable: dict[str, float] = {}     # model -> time until which it is skipped
+last_model = VIDEO_MODEL                # the model that made the latest video
+last_interaction = None                 # its interaction id (to extend it later)
 
 
 def generate(client, photo: Path, prompt: str, aspect: str = "9:16", duration: int = 8,
@@ -124,20 +139,54 @@ def generate(client, photo: Path, prompt: str, aspect: str = "9:16", duration: i
     if not 3 <= int(duration) <= MAX_SECONDS:
         raise ValueError(f"Videos can be 3 to {MAX_SECONDS} seconds long.")
     image = base64.b64encode(Path(photo).read_bytes()).decode("utf-8")
-    last = None
-    for model in _models_to_try():
+    return _with_fallback(lambda model: _call(
+        client, model,
+        input=[{"type": "text", "text": build_prompt(prompt)},
+               {"type": "image", "data": image, "mime_type": "image/jpeg"}],
+        response_format={"type": "video", "aspect_ratio": aspect, "resolution": RESOLUTION,
+                         "duration": f"{int(duration)}s", "delivery": "uri"},
+        task="image_to_video", retries=retries))
+
+
+def extend(client, video: Path, scene: str, seconds: int = 6, interaction_id: str | None = None,
+           video_seconds: float = 0, retries: int = 2) -> bytes:
+    """MP4 bytes of the video with a new scene added at the end (the whole video, not just
+    the new part). Continues the original interaction when there is one, otherwise uploads
+    the video."""
+    if not 3 <= int(seconds) <= MAX_SECONDS:
+        raise ValueError(f"A new scene can be 3 to {MAX_SECONDS} seconds long.")
+    fmt = {"type": "video", "resolution": RESOLUTION, "duration": f"{int(seconds)}s", "delivery": "uri"}
+    text = {"type": "text", "text": build_extend_prompt(scene)}
+    first_error = None
+    if interaction_id:
         try:
-            return _generate_with(client, model, image, prompt, aspect, duration, retries)
-        except Exception as e:
-            last = e
-            if not _is_not_found(e):
+            return _with_fallback(lambda model: _call(client, model, input=[text], response_format=fmt,
+                                                      task="extend", retries=1,
+                                                      previous_interaction_id=interaction_id))
+        except Exception as e:                        # e.g. the stored interaction expired
+            first_error = e
+    if video_seconds and video_seconds > MAX_UPLOAD_SECONDS:
+        raise first_error or RuntimeError(
+            f"Only videos up to {MAX_UPLOAD_SECONDS} seconds can be extended once Google no longer "
+            "remembers how they were made. Extend a shorter version instead.")
+    uploaded = client.files.upload(file=str(video), config={"mime_type": "video/mp4"})
+    try:
+        for _ in range(90):
+            state = getattr(getattr(uploaded, "state", None), "name", str(getattr(uploaded, "state", "")))
+            if state == "ACTIVE":
                 break
-            _unavailable[model] = time.time() + 3600        # don't ask for it again for an hour
-    raise RuntimeError(friendly_error(last))
-
-
-_unavailable: dict[str, float] = {}     # model -> time until which it is skipped
-last_model = VIDEO_MODEL                # the model that made the latest video
+            if state == "FAILED":
+                raise RuntimeError("Google could not read the video to extend it.")
+            time.sleep(2)
+            uploaded = client.files.get(name=uploaded.name)
+        return _with_fallback(lambda model: _call(
+            client, model, input=[{"type": "video", "uri": uploaded.uri, "mime_type": "video/mp4"}, text],
+            response_format=fmt, task="extend", retries=retries))
+    finally:
+        try:
+            client.files.delete(name=uploaded.name)
+        except Exception:
+            pass
 
 
 def _models_to_try() -> list[str]:
@@ -151,23 +200,29 @@ def _is_not_found(e) -> bool:
     return "404" in t and "not found" in t.lower()
 
 
-def _generate_with(client, model, image, prompt, aspect, duration, retries) -> bytes:
-    global last_model
+def _with_fallback(attempt):
+    """Run attempt(model) with VIDEO_MODEL, or FALLBACK_MODEL while Google says it's not found."""
+    last = None
+    for model in _models_to_try():
+        try:
+            return attempt(model)
+        except Exception as e:
+            last = e
+            if not _is_not_found(e):
+                break
+            _unavailable[model] = time.time() + 3600        # don't ask for it again for an hour
+    raise RuntimeError(friendly_error(last))
+
+
+def _call(client, model, *, input, response_format, task, retries=2, **extra) -> bytes:
+    global last_model, last_interaction
     last = None
     for attempt in range(1, retries + 1):
         try:
-            result = client.interactions.create(
-                model=model,
-                input=[
-                    {"type": "text", "text": build_prompt(prompt)},
-                    {"type": "image", "data": image, "mime_type": "image/jpeg"},
-                ],
-                response_format={"type": "video", "aspect_ratio": aspect, "resolution": RESOLUTION,
-                                 "duration": f"{int(duration)}s", "delivery": "uri"},
-                generation_config={"video_config": {"task": "image_to_video"}},
-            )
+            result = client.interactions.create(model=model, input=input, response_format=response_format,
+                                                generation_config={"video_config": {"task": task}}, **extra)
             data = _video_bytes(client, getattr(result, "output_video", None))
-            last_model = model
+            last_model, last_interaction = model, getattr(result, "id", None)
             return data
         except Exception as e:
             last = e
@@ -181,6 +236,8 @@ def _generate_with(client, model, image, prompt, aspect, duration, retries) -> b
 def friendly_error(e) -> str:
     """The model's own message, without the HTTP wrapping."""
     text = str(e)
+    if text.startswith("The video couldn"):
+        return text
     m = re.search(r"'message':\s*'([^']+)'", text) or re.search(r'"message":\s*"([^"]+)"', text)
     msg = m.group(1) if m else text
     if "429" in text or "RESOURCE_EXHAUSTED" in text:
@@ -209,19 +266,45 @@ def _video_bytes(client, out) -> bytes:
     return data if isinstance(data, (bytes, bytearray)) else bytes(data)
 
 
-def save(data: bytes, name: str, kind: str, style: dict, aspect: str, duration: int) -> dict:
-    """Write videos/<name>--<style>--<time>.mp4 and its .json; returns the meta."""
+def _write(base: str, data: bytes, meta: dict) -> dict:
     VIDEO_DIR.mkdir(exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    slug = re.sub(r"[^a-z0-9]+", "-", style["name"].lower()).strip("-")[:30] or "video"
-    base = f"{jp.safe_filename(name)}--{slug}--{stamp}"
     (VIDEO_DIR / f"{base}.mp4").write_bytes(data)
-    meta = {"file": f"{base}.mp4", "name": name, "kind": kind, "style_id": style["id"],
-            "style": style["name"], "prompt": style["prompt"], "aspect": aspect,
-            "duration": duration, "resolution": RESOLUTION, "model": last_model,
-            "created": time.time()}
+    meta = {"file": f"{base}.mp4", **meta, "resolution": RESOLUTION, "model": last_model,
+            "interaction_id": last_interaction, "created": time.time()}
     (VIDEO_DIR / f"{base}.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
     return meta
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")[:30] or "video"
+
+
+def save(data: bytes, name: str, kind: str, style: dict, aspect: str, duration: int) -> dict:
+    """Write videos/<name>--<style>--<time>.mp4 and its .json; returns the meta."""
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    return _write(f"{jp.safe_filename(name)}--{_slug(style['name'])}--{stamp}", data, {
+        "name": name, "kind": kind, "style_id": style["id"], "style": style["name"],
+        "prompt": style["prompt"], "aspect": aspect, "duration": duration, "scenes": []})
+
+
+def save_extension(data: bytes, parent: dict, scene_name: str, scene: str, seconds: int) -> dict:
+    """The extended video as a new file; the original stays as it is."""
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    scenes = list(parent.get("scenes") or []) + [{"name": scene_name, "prompt": scene, "seconds": seconds}]
+    return _write(f"{jp.safe_filename(parent['name'])}--{_slug(parent.get('style'))}-plus{len(scenes)}--{stamp}",
+                  data, {"name": parent["name"], "kind": parent.get("kind"), "style_id": parent.get("style_id"),
+                         "style": parent.get("style"), "prompt": parent.get("prompt"),
+                         "aspect": parent.get("aspect"), "duration": int(parent.get("duration") or 0) + int(seconds),
+                         "scenes": scenes, "parent": parent.get("file")})
+
+
+def get_video(file: str) -> dict | None:
+    j = VIDEO_DIR / Path(file).with_suffix(".json").name
+    try:
+        meta = json.loads(j.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return None
+    return meta if (VIDEO_DIR / meta.get("file", "")).is_file() else None
 
 
 def list_videos() -> list[dict]:

@@ -788,6 +788,16 @@ html, body { overflow-x: clip; }
 .vpick-empty { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--muted); padding: 8px 2px; }
 .vchosen { margin: 0; font-size: 13px; color: var(--muted); }
 .vchosen b { color: var(--fg); font-family: var(--mono); font-weight: 500; }
+.xprev { display: flex; gap: 14px; align-items: center; }
+.xprev video { width: 92px; border-radius: 10px; background: #0b0b0d; flex: none; }
+.xprev video.wide { width: 160px; }
+.xprev p { margin: 0; font-size: 13.5px; color: var(--muted); }
+.xprev p b { color: var(--fg); font-family: var(--mono); font-weight: 500; }
+.xown { display: grid; gap: 8px; }
+.xown textarea { border-radius: 10px; border: 1px solid var(--line-strong); background: var(--raised); padding: 10px 12px; min-height: 96px; resize: vertical; line-height: 1.5; font-size: 14px; }
+.xown input { height: 38px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--raised); padding: 0 12px; font-size: 14px; }
+.xown textarea:focus, .xown input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+.vid-card .scenes { font-size: 12px; color: var(--gold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vest { margin: 0; font-size: 13.5px; color: var(--muted); }
 .vest b { color: var(--fg); font-family: var(--mono); }
 
@@ -1203,6 +1213,34 @@ html, body { overflow-x: clip; }
     <div class="modal-foot">
       <p class="vest" id="vmod-est"></p>
       <button class="btn primary" type="submit" id="vmod-go">Make video</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal vmodal" id="extend-modal" hidden role="dialog" aria-modal="true" aria-labelledby="xmod-h">
+  <form class="modal-card" id="xmod-form" novalidate>
+    <div class="modal-head">
+      <div><p class="eyebrow">Add a scene</p><h2 id="xmod-h">Extend the <em>video</em></h2></div>
+      <button class="icon-btn" type="button" id="xmod-close" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="xprev"><video id="xmod-video" muted loop playsinline autoplay></video><p id="xmod-info"></p></div>
+    <div class="vfield"><span>Next scene</span>
+      <div class="vopts" id="xmod-styles"></div>
+      <div class="xown" id="xmod-own" hidden>
+        <label for="xmod-name" class="eyebrow" style="position:absolute;left:-9999px">Scene name</label>
+        <input id="xmod-name" maxlength="60" placeholder="Scene name (optional), e.g. Velvet close-up" autocomplete="off">
+        <label for="xmod-scene" class="eyebrow" style="position:absolute;left:-9999px">Describe the next scene</label>
+        <textarea id="xmod-scene" maxlength="4000" placeholder="The ring now rests on midnight-blue velvet; the camera glides slowly around it as warm light makes the gold glow…"></textarea>
+      </div>
+    </div>
+    <div class="vfield"><span>Length of the new scene</span>
+      <div class="seg" id="xmod-dur" role="group" aria-label="Length of the new scene"></div>
+    </div>
+    <div class="modal-foot">
+      <p class="vest" id="xmod-est"></p>
+      <button class="btn primary" type="submit" id="xmod-go">Add scene</button>
     </div>
   </form>
 </div>
@@ -2400,10 +2438,12 @@ html, body { overflow-x: clip; }
         f.querySelector(".dismiss").addEventListener("click", () => { dismissV(f._job.id); renderVideos(); });
       } else {
         f.innerHTML = `<div class="frame"><video controls playsinline preload="metadata"></video></div>
-          <figcaption><span class="vn"></span><span class="vm"></span></figcaption>
-          <div class="acts"><a class="btn small dl" href="#">${DL_ICON}<span>Download</span></a>
+          <figcaption><span class="vn"></span><span class="vm"></span><span class="scenes" hidden></span></figcaption>
+          <div class="acts"><button class="btn small ext" type="button">Extend</button>
+            <a class="btn small dl" href="#">${DL_ICON}<span>Download</span></a>
             <button class="btn small danger" type="button" data-label="Delete">${TRASH_ICON}<span>Delete</span></button></div>`;
         armDelete(f.querySelector(".danger"), () => deleteItem("video", f.dataset.key, "Video"));
+        f.querySelector(".ext").addEventListener("click", () => openExtend(f.dataset.key));
       }
       return f;
     }, (el, i) => {
@@ -2423,6 +2463,11 @@ html, body { overflow-x: clip; }
         const vid = el.querySelector("video");
         if (vid.dataset.src !== i.url) { vid.dataset.src = i.url; if (i.poster) vid.poster = i.poster; vid.src = i.url; }
         el.querySelector(".dl").href = i.url + "?download=1";
+        const ext = el.querySelector(".ext");
+        ext.hidden = !i.can_extend;
+        const sc = el.querySelector(".scenes");
+        sc.hidden = !(i.scenes && i.scenes.length);
+        sc.textContent = i.scenes && i.scenes.length ? `+ ${i.scenes.join(" + ")}` : "";
         el.querySelector(".dl").setAttribute("download", i.file);
       }
     });
@@ -2437,6 +2482,7 @@ html, body { overflow-x: clip; }
   }
   /* Try again: the same piece and style, in the window so the length can be changed */
   function openVideoFrom(j) {
+    if (j.mode === "extend") { openExtend(j.parent, { scene: j.scene, name: j.scene_name, seconds: j.duration }); return; }
     if (j.style_id) V.styleId = j.style_id;
     if (j.aspect) V.aspect = j.aspect;
     V.duration = Math.min(j.duration || 8, Math.max(...(V.durations || [8])));
@@ -2566,6 +2612,81 @@ html, body { overflow-x: clip; }
     finally { btn.disabled = false; }
   });
   $("#vid-new").addEventListener("click", () => openVideo());
+
+  /* ---------- extend a video into a new scene ---------- */
+  const X = { file: null, styleId: null, seconds: 6, total: 0 };
+  let xLastFocus = null;
+  async function openExtend(file, prefill = {}) {
+    const v = (S.lib?.videos || []).find(x => x.file === file);
+    if (!v) { toast("That video is no longer there.", true); return; }
+    X.file = file; X.total = v.duration || 0;
+    xLastFocus = document.activeElement;
+    await loadVStyles();
+    const left = 30 - X.total;
+    const durs = (V.durations || [4, 6, 8, 10]).filter(d => d <= left);
+    if (!durs.length) { toast("This video is already 30 seconds, the longest a video can be.", true); return; }
+    X.seconds = durs.includes(prefill.seconds) ? prefill.seconds : (durs.includes(X.seconds) ? X.seconds : durs[durs.length - 1]);
+    const vid = $("#xmod-video");
+    vid.className = v.aspect === "16:9" ? "wide" : "";
+    vid.src = v.url; vid.play().catch(() => {});
+    $("#xmod-info").innerHTML = `<b>${esc(v.name)}</b> · ${esc(v.style)}${v.scenes && v.scenes.length ? " + " + esc(v.scenes.join(" + ")) : ""}<br>
+      ${v.duration} s now. The new scene is added at the end; your original video stays as it is.`;
+    // scene choice: your styles, or write one
+    if (prefill.scene) { X.styleId = "__own"; $("#xmod-scene").value = prefill.scene; $("#xmod-name").value = prefill.name || ""; }
+    else if (!X.styleId || (X.styleId !== "__own" && !(V.styles || []).some(st => st.id === X.styleId))) X.styleId = "__own";
+    const opts = (V.styles || []).map(st => `<label class="vopt"><input type="radio" name="xstyle" value="${esc(st.id)}">
+        <b>${esc(st.name)}</b><small>${esc(st.prompt)}</small></label>`).join("") +
+      `<label class="vopt"><input type="radio" name="xstyle" value="__own"><b>Write the next scene</b><small>Describe what happens next, in your own words.</small></label>`;
+    $("#xmod-styles").innerHTML = opts;
+    $("#xmod-styles").querySelectorAll("input").forEach(r => {
+      r.checked = r.value === X.styleId;
+      r.addEventListener("change", () => { X.styleId = r.value; showOwn(); });
+    });
+    showOwn();
+    $("#xmod-dur").innerHTML = durs.map(d => `<button type="button" data-v="${d}" aria-pressed="${d === X.seconds}">${d} s</button>`).join("");
+    $("#xmod-dur").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+      X.seconds = +b.dataset.v;
+      $("#xmod-dur").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+      xEstimate();
+    }));
+    xEstimate();
+    $("#extend-modal").hidden = false; document.body.style.overflow = "hidden";
+    $("#xmod-close").focus();
+  }
+  function showOwn() {
+    $("#xmod-own").hidden = X.styleId !== "__own";
+    if (X.styleId === "__own") setTimeout(() => $("#xmod-scene").focus(), 0);
+  }
+  function xEstimate() {
+    $("#xmod-est").innerHTML = `About <b>$${(V.usd * X.seconds).toFixed(2)}</b> for ${X.seconds} s more · `
+      + `${X.total + X.seconds} s in all · about 1–2 minutes`;
+  }
+  function closeExtend() {
+    $("#extend-modal").hidden = true;
+    const vid = $("#xmod-video"); vid.pause(); vid.removeAttribute("src"); vid.load();
+    if ($("#lb").hidden) document.body.style.overflow = "";
+    if (xLastFocus) xLastFocus.focus({ preventScroll: true });
+  }
+  $("#xmod-close").addEventListener("click", closeExtend);
+  $("#extend-modal").addEventListener("click", e => { if (e.target === e.currentTarget) closeExtend(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#extend-modal").hidden) { e.stopImmediatePropagation(); closeExtend(); } }, true);
+  $("#xmod-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const own = X.styleId === "__own";
+    const scene = $("#xmod-scene").value.trim();
+    if (own && scene.length < 10) { toast("Describe the next scene first.", true); $("#xmod-scene").focus(); return; }
+    const btn = $("#xmod-go"); btn.disabled = true;
+    try {
+      await api("/api/video/extend", { method: "POST", body: JSON.stringify({
+        file: X.file, seconds: X.seconds, style_id: own ? null : X.styleId,
+        scene: own ? scene : null, scene_name: own ? $("#xmod-name").value.trim() : null }) });
+      toast(`Adding a ${X.seconds} s scene. The longer video appears in Videos in a minute or two.`);
+      closeExtend();
+      setView("videos");
+      poll(true);
+    } catch (err) { toast(err.message, true); }
+    finally { btn.disabled = false; }
+  });
   $("#lb-video").addEventListener("click", () => { const c = S.lbList[S.lbIndex]; if (c) openVideo("piece", c.name); });
 
   /* ---------- polling ---------- */

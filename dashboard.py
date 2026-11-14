@@ -278,7 +278,8 @@ def run_job(job: dict):
 # Video jobs are also kept on disk (videos/.pending/<job>.json) until they finish,
 # so a restart of the dashboard never loses one: unfinished ones start again.
 PENDING_VIDEO_DIR = jv.VIDEO_DIR / ".pending"
-PENDING_FIELDS = ("name", "video_kind", "style_id", "style", "aspect", "duration", "thumb", "created")
+PENDING_FIELDS = ("name", "video_kind", "style_id", "style", "aspect", "duration", "thumb", "created",
+                  "mode", "parent", "scene", "scene_name")
 
 
 def _pending_file(job: dict) -> Path:
@@ -312,6 +313,27 @@ def resume_videos() -> int:
     return n
 
 
+class _Done(Exception):
+    def __init__(self, res):
+        self.res = res
+
+
+def _extend_video(job: dict) -> dict:
+    parent = jv.get_video(job["parent"])
+    if parent is None:
+        raise RuntimeError("The video to extend is no longer there.")
+    if client is None:
+        raise RuntimeError(client_error or "The AI isn't connected.")
+    data = jv.extend(client, jv.VIDEO_DIR / parent["file"], job["scene"], job["duration"],
+                     interaction_id=parent.get("interaction_id"), video_seconds=parent.get("duration") or 0)
+    with lock:
+        job["stage"] = "saving"
+    meta = jv.save_extension(data, parent, job["scene_name"], job["scene"], job["duration"])
+    jp.log({"source": parent["file"], "qr_id": job["name"], "status": "video", "output": f"videos/{meta['file']}",
+            "note": f"video extended +{job['duration']}s scene={job['scene_name']}"})
+    return {"status": "done", "video": meta["file"]}
+
+
 def run_video_job(job: dict):
     with lock:
         job["status"], job["stage"], job["started"] = "working", "filming", time.time()
@@ -319,6 +341,9 @@ def run_video_job(job: dict):
             "note": f"video style={job.get('style')} {job['aspect']} {job['duration']}s"
                     + (" (resumed after a restart)" if job.get("resumed") else "")})
     try:
+        if job.get("mode") == "extend":
+            res = _extend_video(job)
+            raise _Done(res)
         style = jv.get_style(job["style_id"])
         if style is None:
             raise RuntimeError("That video style was deleted.")
@@ -334,6 +359,8 @@ def run_video_job(job: dict):
         jp.log({"source": src.name, "qr_id": job["name"], "status": "video", "output": f"videos/{meta['file']}",
                 "note": f"video style={style['name']} {job['aspect']} {job['duration']}s"})
         res = {"status": "done", "video": meta["file"]}
+    except _Done as d:
+        res = d.res
     except Exception as e:
         res = {"status": "failed", "error": str(e)}
     with lock:
@@ -691,7 +718,9 @@ def api_library():
     for m in jv.list_videos():
         photo = (jp.OUTPUT_DIR / f"{m['name']}.jpg") if m.get("kind") == "piece" else (jp.NO_QR_OUTPUT_DIR / f"{m['name']}.jpg")
         videos.append({**{k: m.get(k) for k in ("file", "name", "kind", "style", "style_id", "aspect",
-                                                 "duration", "resolution", "created", "size")},
+                                                 "duration", "resolution", "created", "size", "model", "parent")},
+                       "scenes": [sc.get("name") for sc in (m.get("scenes") or [])],
+                       "can_extend": int(m.get("duration") or 0) + 3 <= jv.MAX_TOTAL_SECONDS,
                        "url": f"/files/videos/{m['file']}",
                        "poster": (f"/files/output/{'no_qr/' if m.get('kind') != 'piece' else ''}{m['name']}.jpg"
                                   if photo.is_file() else None)})
@@ -1038,6 +1067,41 @@ def api_video():
                       aspect=aspect, duration=duration, submitted=True, thumb=thumb, video=None)
     queue_video(job)
     return jsonify(job=job["id"], estimate_usd=jv.estimate_usd(duration))
+
+
+@app.post("/api/video/extend")
+def api_video_extend():
+    """Add a new scene to the end of a video. The result is a new video; the original stays."""
+    body = request.json or {}
+    parent = jv.get_video(_safe_key(body.get("file")) or "")
+    if parent is None:
+        return jsonify(error="That video is no longer there."), 404
+    try:
+        seconds = int(body.get("seconds") or 6)
+    except (TypeError, ValueError):
+        seconds = 0
+    total = int(parent.get("duration") or 0)
+    if not 3 <= seconds <= jv.MAX_SECONDS:
+        return jsonify(error=f"A new scene can be 3 to {jv.MAX_SECONDS} seconds long."), 400
+    if total + seconds > jv.MAX_TOTAL_SECONDS:
+        return jsonify(error=f"Videos can be at most {jv.MAX_TOTAL_SECONDS} seconds in total; "
+                             f"this one is {total} s already."), 400
+    style = jv.get_style(str(body.get("style_id") or "")) if body.get("style_id") else None
+    scene = (style["prompt"] if style else str(body.get("scene") or "")).strip()[:4000]
+    if len(scene) < 10:
+        return jsonify(error="Describe the next scene, or choose one of your styles."), 400
+    scene_name = style["name"] if style else (str(body.get("scene_name") or "").strip()[:60] or "New scene")
+    if client is None:
+        return jsonify(error="Add your API key to the .env file first."), 503
+    photo = (jp.OUTPUT_DIR if parent.get("kind") == "piece" else jp.NO_QR_OUTPUT_DIR) / f"{parent['name']}.jpg"
+    thumb = f"/files/output/{'' if parent.get('kind') == 'piece' else 'no_qr/'}{parent['name']}.jpg" if photo.is_file() else None
+    with lock:
+        job = new_job("video", mode="extend", name=parent["name"], video_kind=parent.get("kind") or "piece",
+                      parent=parent["file"], scene=scene, scene_name=scene_name, style_id=parent.get("style_id"),
+                      style=f"{parent.get('style')} + {scene_name}", aspect=parent.get("aspect") or "9:16",
+                      duration=seconds, submitted=True, thumb=thumb, video=None)
+    queue_video(job)
+    return jsonify(job=job["id"], estimate_usd=jv.estimate_usd(seconds))
 
 
 @app.get("/files/videos/<fname>")
