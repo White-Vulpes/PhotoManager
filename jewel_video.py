@@ -20,7 +20,9 @@ from pathlib import Path
 import jewel_photos as jp
 
 # Settings
-VIDEO_MODEL = "gemini-omni-flash-preview"
+VIDEO_MODEL = "gemini-omni-1.2-flash"
+# Used while Google answers "not found" for VIDEO_MODEL on this API key (checked again hourly)
+FALLBACK_MODEL = "gemini-omni-flash-preview"
 RESOLUTION = "1080p"
 ASPECTS = {"9:16": "Tall · reels & status", "16:9": "Wide · website"}
 DURATIONS = [4, 6, 8, 10]                  # seconds
@@ -32,7 +34,7 @@ STYLES_FILE = jp.BASE_DIR / "video_styles.json"
 RULES = """\
 Make a short luxury product video for a jewellery shop from the attached photo
 of a real piece that is for sale.
-- THE JEWELLERY MUST STAY IDENTICAL in every frame: the same design, shape,
+- THE JEWELLERY MUST STAY SAME NO CHANGES DO NOT IMAGINE in every frame: the same design, shape,
   proportions, metal colour, texture and engraving, and exactly the same stones
   (same number, positions, sizes, cuts and colours). Never add, remove, merge
   or change a stone or any detail. The piece must never bend, melt or morph.
@@ -123,10 +125,39 @@ def generate(client, photo: Path, prompt: str, aspect: str = "9:16", duration: i
         raise ValueError(f"Videos can be 3 to {MAX_SECONDS} seconds long.")
     image = base64.b64encode(Path(photo).read_bytes()).decode("utf-8")
     last = None
+    for model in _models_to_try():
+        try:
+            return _generate_with(client, model, image, prompt, aspect, duration, retries)
+        except Exception as e:
+            last = e
+            if not _is_not_found(e):
+                break
+            _unavailable[model] = time.time() + 3600        # don't ask for it again for an hour
+    raise RuntimeError(friendly_error(last))
+
+
+_unavailable: dict[str, float] = {}     # model -> time until which it is skipped
+last_model = VIDEO_MODEL                # the model that made the latest video
+
+
+def _models_to_try() -> list[str]:
+    models = [m for m in dict.fromkeys([VIDEO_MODEL, FALLBACK_MODEL]) if m]
+    ready = [m for m in models if _unavailable.get(m, 0) < time.time()]
+    return ready or models[-1:]
+
+
+def _is_not_found(e) -> bool:
+    t = str(e)
+    return "404" in t and "not found" in t.lower()
+
+
+def _generate_with(client, model, image, prompt, aspect, duration, retries) -> bytes:
+    global last_model
+    last = None
     for attempt in range(1, retries + 1):
         try:
             result = client.interactions.create(
-                model=VIDEO_MODEL,
+                model=model,
                 input=[
                     {"type": "text", "text": build_prompt(prompt)},
                     {"type": "image", "data": image, "mime_type": "image/jpeg"},
@@ -135,14 +166,16 @@ def generate(client, photo: Path, prompt: str, aspect: str = "9:16", duration: i
                                  "duration": f"{int(duration)}s", "delivery": "uri"},
                 generation_config={"video_config": {"task": "image_to_video"}},
             )
-            return _video_bytes(client, getattr(result, "output_video", None))
+            data = _video_bytes(client, getattr(result, "output_video", None))
+            last_model = model
+            return data
         except Exception as e:
             last = e
             if re.search(r"Error code: 4\d\d", str(e)) and "429" not in str(e):
                 break                                   # a request the model refuses: retrying won't help
             if attempt < retries:
                 time.sleep(15 * attempt)
-    raise RuntimeError(friendly_error(last))
+    raise last
 
 
 def friendly_error(e) -> str:
@@ -185,7 +218,7 @@ def save(data: bytes, name: str, kind: str, style: dict, aspect: str, duration: 
     (VIDEO_DIR / f"{base}.mp4").write_bytes(data)
     meta = {"file": f"{base}.mp4", "name": name, "kind": kind, "style_id": style["id"],
             "style": style["name"], "prompt": style["prompt"], "aspect": aspect,
-            "duration": duration, "resolution": RESOLUTION, "model": VIDEO_MODEL,
+            "duration": duration, "resolution": RESOLUTION, "model": last_model,
             "created": time.time()}
     (VIDEO_DIR / f"{base}.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
     return meta
