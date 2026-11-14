@@ -1028,8 +1028,8 @@ def api_video():
         duration = int(body.get("duration") or 8)
     except (TypeError, ValueError):
         duration = 0
-    if aspect not in jv.ASPECTS or not 3 <= duration <= 15:
-        return jsonify(error="Choose the shape and a length of 3 to 15 seconds."), 400
+    if aspect not in jv.ASPECTS or not 3 <= duration <= jv.MAX_SECONDS:
+        return jsonify(error=f"Choose the shape and a length of 3 to {jv.MAX_SECONDS} seconds."), 400
     if client is None:
         return jsonify(error="Add your API key to the .env file first."), 503
     thumb = f"/files/output/{'no_qr/' if kind == 'no_qr' else ''}{key}.jpg?v={int(src.stat().st_mtime)}"

@@ -716,6 +716,12 @@ html, body { overflow-x: clip; }
   animation: glint 2.4s linear infinite; font-size: 13px;
 }
 .vid-card .frame .filming b { font: italic 500 22px var(--display); color: #ecd39f; }
+.vid-card .frame .vfail {
+  position: absolute; inset: 0; display: grid; align-content: center; gap: 8px; padding: 16px; text-align: center;
+  background: rgba(30, 10, 10, .78); color: #f6dcd6; font-size: 12.5px; line-height: 1.45;
+}
+.vid-card .frame .vfail b { font: italic 500 19px var(--display); color: #ffb4a8; }
+.vid-card.failed .vm { color: var(--bad); }
 .vid-card .frame img.poster { width: 100%; height: 100%; object-fit: cover; opacity: .55; filter: blur(1px); }
 .vid-card figcaption { display: grid; gap: 2px; min-width: 0; }
 .vid-card .vn { font: 500 14px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1473,6 +1479,7 @@ html, body { overflow-x: clip; }
     setLedger("needs", st.counts.needs_id);
     setLedger("failed", st.counts.failed);
     setNav(st, working, queued);
+    videoNews(st);
     tick();
   }
   function tick() {
@@ -2371,15 +2378,26 @@ html, body { overflow-x: clip; }
   function renderVideos() {
     if (!S.lib || view !== "videos") return;
     const vids = S.lib.videos || [];
-    const pending = (S.st?.jobs || []).filter(j => j.kind === "video" && ["queued", "working"].includes(j.status))
+    const jobs = (S.st?.jobs || []).filter(j => j.kind === "video");
+    const pending = jobs.filter(j => ["queued", "working"].includes(j.status))
       .map(j => ({ pending: true, key: "job:" + j.id, name: j.name, style: j.style, aspect: j.aspect, duration: j.duration, poster: j.thumb, status: j.status }));
-    const items = pending.concat(vids.map(v => ({ ...v, key: v.file })));
+    const failed = jobs.filter(j => j.status === "failed" && !vDismissed.has(j.id))
+      .map(j => ({ failed: true, key: "fail:" + j.id, job: j, name: j.name, style: j.style, aspect: j.aspect, duration: j.duration, poster: j.thumb, error: j.error }));
+    const items = pending.concat(failed, vids.map(v => ({ ...v, key: v.file })));
     reconcile($("#vid-grid"), items, i => i.key, i => {
       const f = document.createElement("figure");
       f.className = "vid-card";
       if (i.pending) {
         f.innerHTML = `<div class="frame"><img class="poster" alt=""><div class="filming"><b>Filming…</b><span></span></div></div>
           <figcaption><span class="vn"></span><span class="vm"></span></figcaption>`;
+      } else if (i.failed) {
+        f.classList.add("failed");
+        f.innerHTML = `<div class="frame"><img class="poster" alt=""><div class="vfail"><b>Not made</b><span class="why"></span></div></div>
+          <figcaption><span class="vn"></span><span class="vm"></span></figcaption>
+          <div class="acts"><button class="btn small retry" type="button">Try again</button>
+            <button class="btn small dismiss" type="button">Dismiss</button></div>`;
+        f.querySelector(".retry").addEventListener("click", () => { const j = f._job; dismissV(j.id); openVideoFrom(j); });
+        f.querySelector(".dismiss").addEventListener("click", () => { dismissV(f._job.id); renderVideos(); });
       } else {
         f.innerHTML = `<div class="frame"><video controls playsinline preload="metadata"></video></div>
           <figcaption><span class="vn"></span><span class="vm"></span></figcaption>
@@ -2392,8 +2410,13 @@ html, body { overflow-x: clip; }
       const frame = el.querySelector(".frame");
       frame.className = "frame " + (i.aspect === "16:9" ? "wide" : "tall");
       el.querySelector(".vn").textContent = i.name;
-      el.querySelector(".vm").textContent = i.pending ? `${i.style} · ${i.duration}s` : vidMeta(i);
-      if (i.pending) {
+      el.querySelector(".vm").textContent = i.pending ? `${i.style} · ${i.duration}s`
+        : i.failed ? `${i.style} · ${i.duration}s · failed` : vidMeta(i);
+      if (i.failed) {
+        el._job = i.job;
+        setImg(el.querySelector("img.poster"), i.poster);
+        el.querySelector(".why").textContent = i.error || "Something went wrong.";
+      } else if (i.pending) {
         setImg(el.querySelector("img.poster"), i.poster);
         el.querySelector(".filming span").textContent = i.status === "queued" ? "Waiting for the video before it" : "About a minute";
       } else {
@@ -2405,6 +2428,30 @@ html, body { overflow-x: clip; }
     });
     $("#vid-count").textContent = vids.length ? `${vids.length} video${vids.length > 1 ? "s" : ""}` : "";
     $("#vid-empty").hidden = items.length > 0;
+  }
+
+  const vDismissed = new Set((() => { try { return JSON.parse(localStorage.getItem("atelier-vdismissed") || "[]"); } catch (e) { return []; } })());
+  function dismissV(id) {
+    vDismissed.add(id);
+    try { localStorage.setItem("atelier-vdismissed", JSON.stringify([...vDismissed].slice(-200))); } catch (e) {}
+  }
+  /* Try again: the same piece and style, in the window so the length can be changed */
+  function openVideoFrom(j) {
+    if (j.style_id) V.styleId = j.style_id;
+    if (j.aspect) V.aspect = j.aspect;
+    V.duration = Math.min(j.duration || 8, Math.max(...(V.durations || [8])));
+    openVideo(j.video_kind || "piece", j.name);
+  }
+  /* tell the user when a video finishes or fails, wherever they are */
+  const vSeen = new Map();
+  function videoNews(st) {
+    (st.jobs || []).filter(j => j.kind === "video").forEach(j => {
+      const before = vSeen.get(j.id);
+      vSeen.set(j.id, j.status);
+      if (before === undefined || before === j.status) return;
+      if (j.status === "done") toast(`Video of ${j.name} is ready.`, false, { label: "Watch", fn: () => setView("videos") });
+      else if (j.status === "failed") toast(`Video of ${j.name} wasn't made. ${j.error || ""}`, true);
+    });
   }
 
   /* make-a-video modal */

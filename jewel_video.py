@@ -23,7 +23,8 @@ import jewel_photos as jp
 VIDEO_MODEL = "gemini-omni-flash-preview"
 RESOLUTION = "1080p"
 ASPECTS = {"9:16": "Tall · reels & status", "16:9": "Wide · website"}
-DURATIONS = [5, 8, 10, 15]                 # seconds (the model allows 3-15)
+DURATIONS = [4, 6, 8, 10]                  # seconds
+MAX_SECONDS = 10                           # the longest this model makes (it refuses more)
 USD_PER_SECOND = 0.104                     # approximate price at 1080p, for the estimate shown
 VIDEO_DIR = jp.BASE_DIR / "videos"
 STYLES_FILE = jp.BASE_DIR / "video_styles.json"
@@ -118,8 +119,8 @@ def generate(client, photo: Path, prompt: str, aspect: str = "9:16", duration: i
     """MP4 bytes of a video made from the photo, following the prompt."""
     if aspect not in ASPECTS:
         raise ValueError("Choose tall (9:16) or wide (16:9).")
-    if not 3 <= int(duration) <= 15:
-        raise ValueError("Videos can be 3 to 15 seconds long.")
+    if not 3 <= int(duration) <= MAX_SECONDS:
+        raise ValueError(f"Videos can be 3 to {MAX_SECONDS} seconds long.")
     image = base64.b64encode(Path(photo).read_bytes()).decode("utf-8")
     last = None
     for attempt in range(1, retries + 1):
@@ -137,9 +138,21 @@ def generate(client, photo: Path, prompt: str, aspect: str = "9:16", duration: i
             return _video_bytes(client, getattr(result, "output_video", None))
         except Exception as e:
             last = e
+            if re.search(r"Error code: 4\d\d", str(e)) and "429" not in str(e):
+                break                                   # a request the model refuses: retrying won't help
             if attempt < retries:
                 time.sleep(15 * attempt)
-    raise RuntimeError(f"Video generation failed: {last}")
+    raise RuntimeError(friendly_error(last))
+
+
+def friendly_error(e) -> str:
+    """The model's own message, without the HTTP wrapping."""
+    text = str(e)
+    m = re.search(r"'message':\s*'([^']+)'", text) or re.search(r'"message":\s*"([^"]+)"', text)
+    msg = m.group(1) if m else text
+    if "429" in text or "RESOURCE_EXHAUSTED" in text:
+        return "Google's video service is busy or the usage limit was reached. Try again in a few minutes."
+    return f"The video couldn't be made: {msg}"
 
 
 def _video_bytes(client, out) -> bytes:
