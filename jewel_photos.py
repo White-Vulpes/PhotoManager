@@ -109,9 +109,40 @@ This is a real product being sold; the photo must match it exactly.
 - Rigid pieces (rings, bangles, pendants, earrings): keep the same viewing angle
   and the same side of the piece facing the camera as in the photo.
 - Flexible pieces (bracelets, chains, necklaces) may be re-arranged to rest
-  naturally (RULE 3), but every link, the pattern, width, length and clasp must
-  stay exactly the same - only their position changes.
+  naturally (RULE 3), but the piece itself must not change - see the
+  BRACELETS AND CHAINS rules below.
 If you are unsure about a detail, copy what is visible in the photo; never invent.
+
+=== BRACELETS AND CHAINS (only if the piece is a bracelet or chain) ===
+Study the bracelet closely before you start: count its links, note the order of
+the pattern, how wide it is compared with how long it is, and what its ends
+look like. The finished photo must show exactly the same bracelet.
+- LENGTH: exactly the same length. Same number of links or segments - count
+  them. Never add, remove, repeat or skip a link to make it longer or shorter.
+- WIDTH: exactly the same width, and the same width-to-length ratio as in the
+  photo. Never make it thinner or more delicate, or wider or chunkier. If the
+  width tapers or changes along the bracelet, keep that exactly; if it is even,
+  keep it even from end to end.
+- THICKNESS: the same depth and solidity of metal; flat links stay flat, rounded
+  links stay rounded.
+- EVERY LINK: the same size, shape and spacing as in the photo. Links stay rigid:
+  the bracelet bends only at the joints between links, the way the real piece
+  moves. Never stretch, squash, melt or blur a link to follow a curve.
+- PATTERN: the same sequence in the same order (for example S-link, plate,
+  S-link, plate...). Do not simplify it, swap it for a similar-looking chain, or
+  make it more regular than it is.
+- SURFACE: textures, diamond-cut or crosshatch engraving, matte areas, polished
+  areas and any openings exactly where they are on each link. Plain links stay
+  plain; textured links keep the same texture, scale and direction.
+- ENDS AND CLASP: the same end caps, clasp type, size and shape. If one end is
+  hidden in the photo, finish it to match the visible end - never invent a
+  different or decorative clasp.
+- Show the decorated face of the links facing up towards the camera, the same
+  side as in the photo, so the design can be read along the whole bracelet.
+- SIZE IN THE FRAME: make the bracelet fill the frame only by framing the shot
+  closer. Never enlarge, lengthen, widen or thicken the bracelet itself.
+- Before finishing, compare with the photo: same link count, same width-to-length
+  ratio, same pattern order, same texture, same ends. If anything differs, fix it.
 
 === RULE 2 - REMOVE EVERYTHING THAT IS NOT THE JEWELLERY ===
 Remove the price/QR tag, its label text, string or thread, and any clear plastic
@@ -124,14 +155,18 @@ Place it the way a jeweller would display it for a catalogue:
   touches. Never floating, hanging, standing on its end, or draped over a ridge.
 - Ring: standing upright on its band, turned slightly (about three-quarter view)
   so the top design faces the camera.
-- Bracelet or chain: lying flat and relaxed in a smooth, elegant curve - a soft
-  open oval or gentle S-shape - with its whole length visible. Never a straight
-  vertical strip.
+- Bracelet or chain: lying flat and relaxed, decorated face up, in a gentle open
+  curve or soft S-shape with its whole length visible from end to end. Keep the
+  curve wide and easy so the links are not crowded or foreshortened and the
+  true length stays clear. Never coiled tightly, never folded over itself, and
+  never a straight vertical strip. Seen from slightly above, so the face of
+  every link shows.
 - Necklace or pendant: laid in a soft curve with the pendant centred at the front.
 - Bangle: standing upright at a slight angle, or lying flat, fully round.
 - Earrings: the pair side by side, slightly apart, facing the camera.
 - Centre the piece and let it fill about 70-80% of the frame, with even space
-  around it. Nothing may be cut off at the edges.
+  around it. Nothing may be cut off at the edges. Get there by framing the shot,
+  never by changing the size or proportions of the piece.
 
 === RULE 4 - MAKE IT BEAUTIFUL ===
 {scene}
