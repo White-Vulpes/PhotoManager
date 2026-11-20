@@ -45,6 +45,7 @@ except ImportError:
 
 import catalogue
 import details as det
+import group_split
 import jewel_photos as jp
 import jewel_video as jv
 import odoo_link
@@ -725,6 +726,95 @@ def api_library():
                        "poster": (f"/files/output/{'no_qr/' if m.get('kind') != 'piece' else ''}{m['name']}.jpg"
                                   if photo.is_file() else None)})
     return jsonify(collection=collection, needs_id=needs, failed=failed, videos=videos)
+
+
+# --- Group photos: several pieces side by side, split into one photo each -------
+SPLIT_DIR = CACHE_DIR / "splits"
+SPLIT_KEEP_HOURS = 24
+
+
+def _purge_splits():
+    if not SPLIT_DIR.exists():
+        return
+    cutoff = time.time() - SPLIT_KEEP_HOURS * 3600
+    for d in SPLIT_DIR.iterdir():
+        if d.is_dir() and d.stat().st_mtime < cutoff:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+@app.post("/api/split/preview")
+def api_split_preview():
+    """Find the pieces in a group photo and show them before anything is retouched."""
+    f = request.files.get("photo")
+    if not f:
+        return jsonify(error="Choose a group photo first."), 400
+    try:
+        with Image.open(f.stream) as im:
+            img = ImageOps.exif_transpose(im).convert("RGB")
+    except Exception:
+        return jsonify(error="That file couldn't be opened as a photo. Use a JPG or PNG."), 400
+    _purge_splits()
+    masks, _ = group_split.detect(img)
+    if len(masks) < 2:
+        return jsonify(error="Fewer than two pieces were found in this photo. Upload it normally instead, "
+                             "or photograph the pieces with a little space between them on a plain background."), 422
+    token = uuid.uuid4().hex[:12]
+    d = SPLIT_DIR / token
+    d.mkdir(parents=True)
+    stem = jp.safe_filename(Path(f.filename or "group").stem) or "group"
+    img.save(d / "original.jpg", "JPEG", quality=95)
+    group_split.preview(img, masks).save(d / "preview.jpg", "JPEG", quality=88)
+    pieces = []
+    for i in range(len(masks)):
+        cut = group_split.cut_out(img, masks, i)
+        cut.save(d / f"piece{i + 1}.jpg", "JPEG", quality=95)
+        th = cut.copy()
+        th.thumbnail((360, 720))
+        th.save(d / f"thumb{i + 1}.jpg", "JPEG", quality=85)
+        pieces.append({"n": i + 1, "thumb": f"/files/splits/{token}/thumb{i + 1}.jpg", "size": cut.size})
+    (d / "meta.json").write_text(json.dumps({"stem": stem, "count": len(masks)}), encoding="utf-8")
+    return jsonify(token=token, stem=stem, preview=f"/files/splits/{token}/preview.jpg", pieces=pieces)
+
+
+@app.post("/api/split/confirm")
+def api_split_confirm():
+    """Put the chosen pieces into the queue, one photo each."""
+    body = request.json or {}
+    token = _safe_key(body.get("token"))
+    d = SPLIT_DIR / (token or "")
+    if not token or not (d / "meta.json").is_file():
+        return jsonify(error="That group photo has expired. Upload it again."), 404
+    meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    keep = sorted({int(n) for n in body.get("keep") or [] if str(n).isdigit() and 1 <= int(n) <= meta["count"]})
+    if not keep:
+        return jsonify(error="Choose at least one piece."), 400
+    jp.INPUT_DIR.mkdir(exist_ok=True)
+    saved = []
+    for n in keep:
+        with lock:
+            dest = jp.unique_path(jp.INPUT_DIR / f"{meta['stem']}_b{n}.jpg")
+            while dest.name.lower() in by_file:
+                dest = jp.unique_path(dest.with_name(f"{dest.stem}_x.jpg"))
+            shutil.copy2(d / f"piece{n}.jpg", dest)
+            job = new_job("new", file=dest.name, name=dest.stem)
+            by_file[dest.name.lower()] = job["id"]
+            seen_sizes[dest.name.lower()] = dest.stat().st_size
+        job["thumb"] = make_thumb(dest, job["id"])
+        saved.append(dest.name)
+    groups = jp.INPUT_DIR / "groups"                     # keep the group photo for reference
+    groups.mkdir(exist_ok=True)
+    shutil.copy2(d / "original.jpg", jp.unique_path(groups / f"{meta['stem']}.jpg"))
+    shutil.rmtree(d, ignore_errors=True)
+    jp.log({"source": f"{meta['stem']} (group)", "qr_id": "", "status": "split", "output": "",
+            "note": f"group photo split into {len(saved)}: " + ", ".join(saved)})
+    return jsonify(saved=saved)
+
+
+@app.get("/files/splits/<token>/<fname>")
+def files_splits(token, fname):
+    if not _safe_key(token) or not re.fullmatch(r"(preview|thumb\d+)\.jpg", fname):
+        abort(404)
+    return send_from_directory(SPLIT_DIR / token, fname, max_age=0)
 
 
 @app.post("/api/upload")

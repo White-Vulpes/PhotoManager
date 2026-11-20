@@ -1,5 +1,6 @@
 # secrets
 .env
+.env.before-*
 
 # photos and generated data (stay on the machine, never in git)
 input/
