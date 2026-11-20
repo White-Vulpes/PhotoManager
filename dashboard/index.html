@@ -929,8 +929,8 @@ html, body { overflow-x: clip; }
           </div>
         </div>
         <input type="file" id="file-input" accept=".jpg,.jpeg,.png,.webp,.tif,.tiff,.bmp,image/*" multiple hidden>
-        <input type="file" id="split-input" accept=".jpg,.jpeg,.png,.webp,.heic,image/*" hidden>
       </div>
+      <input type="file" id="split-input" accept=".jpg,.jpeg,.png,.webp,.heic,image/*" hidden>
 
       <fieldset class="styles">
         <legend>Look for new photographs</legend>
@@ -2186,8 +2186,11 @@ html, body { overflow-x: clip; }
       closeSplit(); setView("studio"); poll(true);
     } catch (err) { toast(err.message, true); btn.disabled = false; }
   });
-  drop.addEventListener("click", () => input.click());
-  drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+  // the tray opens the photo picker, but not when a button or picker inside it was used
+  drop.addEventListener("click", e => { if (!e.target.closest("button, input, a")) input.click(); });
+  drop.addEventListener("keydown", e => {
+    if (e.target === drop && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); input.click(); }
+  });
   input.addEventListener("change", () => { upload([...input.files]); input.value = ""; });
   let dragDepth = 0;
   window.addEventListener("dragenter", e => { if (e.dataTransfer?.types?.includes("Files")) { dragDepth++; drop.classList.add("over"); } });
