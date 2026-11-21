@@ -2,7 +2,12 @@
 Split a photo of several pieces laid side by side (e.g. 4-5 bracelets in
 parallel) into one photo per piece, so each can be retouched on its own.
 
-How it works:
+How it works (main method): Gemini traces each piece - a line down its middle
+from end to end, and its width - which tells touching pieces apart by their
+design. The dashboard shows the traces so they can be corrected, then
+cut_along() turns each into its own upright photo on a plain background.
+
+The colour method below is the fallback when Gemini cannot be reached:
 1. Gold is found by colour (warm hue, strong saturation); the white or grey
    display behind the pieces drops out.
 2. The photo is turned so the pieces stand upright and each piece is followed
@@ -260,3 +265,242 @@ def preview(img: Image.Image, masks: list[np.ndarray], max_px: int = 1100) -> Im
         cv2.circle(small, (org[0] + 12, org[1] - 10), int(16 * t / 2), (20, 18, 14), -1)
         cv2.putText(small, str(i + 1), (org[0] + 3, org[1] - 1), cv2.FONT_HERSHEY_SIMPLEX, 0.6 * t / 2, (240, 228, 200), max(1, t // 2 + 1))
     return Image.fromarray(small)
+
+
+# =============================================================================
+# Tracing with Gemini (the main method) and cutting along a traced line
+# =============================================================================
+# A piece is described by its centre line (points from one end to the other)
+# and its width. Gemini traces them, the dashboard lets you correct them, and
+# cut_along() turns each one into its own photo. Coordinates in a piece dict:
+#   "line": [[x, y], ...]  as fractions of the image width / height (0-1)
+#   "width": fraction of the image width
+TRACE_MODELS = ["gemini-3.5-flash", "gemini-flash-latest"]
+TRACE_PX = 1600                # the photo is sent to Gemini at about this size
+TRACE_PROMPT = """\
+This photo shows several jewellery pieces (usually bracelets) laid side by side.
+They may touch each other or overlap slightly.
+Find every separate piece. For each one, trace its centre line from the very tip
+of one end (including any clasp or end cap) to the very tip of the other end,
+following its shape, as 6 to 14 points [y, x] in order, normalised to 0-1000.
+Also give the piece's width as a fraction of the image width.
+Pieces that touch are still separate pieces: use the design, the edges, the gaps
+in the pattern and the clasps to tell them apart. Two halves of one bracelet with
+the same design are one piece. Ignore printed text, hands, fabric, stands and
+props. Return JSON only, ordered left to right:
+{"pieces": [{"centre_line": [[y, x], ...], "width": 0.08, "label": "short description"}]}"""
+
+
+def trace(client, img: Image.Image) -> list[dict]:
+    """Pieces traced by Gemini (see the note above), left to right."""
+    import json as _json
+    from google.genai import types
+    small = img.convert("RGB")
+    small.thumbnail((TRACE_PX, TRACE_PX))
+    last = None
+    for model in TRACE_MODELS:
+        try:
+            r = client.models.generate_content(
+                model=model, contents=[small, TRACE_PROMPT],
+                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0))
+            data = _json.loads(r.text)
+            break
+        except Exception as e:                       # model missing or busy: try the next
+            last = e
+    else:
+        raise RuntimeError(f"Gemini could not trace the pieces: {last}")
+    items = data if isinstance(data, list) else (data.get("pieces") or [] if isinstance(data, dict) else [])
+    pieces = []
+    for p in items:
+        if not isinstance(p, dict):
+            continue
+        try:
+            line = [[min(max(float(x) / 1000, 0), 1), min(max(float(y) / 1000, 0), 1)]
+                    for y, x in p.get("centre_line") or []]
+            width = float(p.get("width") or 0)
+        except (TypeError, ValueError):
+            continue
+        if len(line) >= 2 and 0.005 <= width <= 0.6:
+            pieces.append({"line": line, "width": width, "label": str(p.get("label") or "")[:60]})
+    return sort_pieces(pieces)
+
+
+def sort_pieces(pieces: list[dict]) -> list[dict]:
+    return sorted(pieces, key=lambda p: np.mean([pt[0] for pt in p["line"]]))
+
+
+def pieces_from_masks(masks: list[np.ndarray]) -> list[dict]:
+    """The colour method's pieces as lines (used when Gemini is not available)."""
+    out = []
+    for m in masks:
+        H, W = m.shape
+        ys, xs = np.nonzero(m)
+        (cx, cy), (rw, rh), ang = cv2.minAreaRect(np.column_stack([xs, ys]).astype(np.float32))
+        box = cv2.boxPoints(((cx, cy), (rw, rh), ang))
+        # the ends are the midpoints of the two short sides
+        sides = [(box[i], box[(i + 1) % 4]) for i in range(4)]
+        sides.sort(key=lambda s: np.linalg.norm(s[0] - s[1]))
+        a, b = (sides[0][0] + sides[0][1]) / 2, (sides[1][0] + sides[1][1]) / 2
+        width = min(rw, rh)
+        if a[1] > b[1]:
+            a, b = b, a
+        out.append({"line": [[float(a[0] / W), float(a[1] / H)], [float(b[0] / W), float(b[1] / H)]],
+                    "width": float(width / W), "label": ""})
+    return sort_pieces(out)
+
+
+def find_pieces(client, img: Image.Image) -> tuple[list[dict], str]:
+    """Gemini's tracing, or the colour method if Gemini cannot be reached."""
+    if client is not None:
+        try:
+            pieces = trace(client, img)
+            if pieces:
+                return fit_widths(img, pieces), "ai"
+        except Exception:
+            pass
+    masks, _ = detect(img)
+    return pieces_from_masks(masks), "colour"
+
+
+def clean_piece(p: dict) -> dict | None:
+    """A piece sent back by the dashboard, checked."""
+    try:
+        line = [[min(max(float(x), 0), 1), min(max(float(y), 0), 1)] for x, y in p["line"]][:40]
+        width = float(p["width"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if len(line) < 2 or not 0.003 <= width <= 0.8:
+        return None
+    return {"line": line, "width": width, "label": str(p.get("label") or "")[:60]}
+
+
+def cut_along(img: Image.Image, piece: dict) -> Image.Image:
+    """The piece on its own: the band around its centre line is kept (with soft
+    edges), everything else becomes the photo's plain backdrop colour, and the
+    result is turned upright and cropped. The piece itself is not bent or
+    stretched - only turned."""
+    rgb = np.asarray(img.convert("RGB"))
+    H, W = rgb.shape[:2]
+    pts = np.array([[x * W, y * H] for x, y in piece["line"]], np.float64)
+    width = max(4.0, piece["width"] * W)
+    band_w = width * 1.0
+    # run a little past both ends so clasps and tips are kept
+    for i, j in ((0, 1), (-1, -2)):
+        d = pts[i] - pts[j]
+        n = np.linalg.norm(d)
+        if n > 0:
+            pts[i] = pts[i] + d / n * band_w * 0.2
+    # work in a region around the piece only (fast on large photos)
+    pad = int(band_w * 1.2) + 4
+    x0, y0 = max(0, int(pts[:, 0].min()) - pad), max(0, int(pts[:, 1].min()) - pad)
+    x1, y1 = min(W, int(pts[:, 0].max()) + pad), min(H, int(pts[:, 1].max()) + pad)
+    roi = rgb[y0:y1, x0:x1].astype(np.float32)
+    p = (pts - [x0, y0]).astype(np.int32)
+    band = np.zeros(roi.shape[:2], np.uint8)
+    cv2.polylines(band, [p], False, 255, thickness=max(2, int(round(band_w))), lineType=cv2.LINE_AA)
+    soft = max(1.0, width * 0.03)
+    alpha = cv2.GaussianBlur(band.astype(np.float32) / 255.0, (0, 0), soft)[..., None]
+    # backdrop colour: the brighter half of what lies just outside the band
+    ring = cv2.dilate(band, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(width) | 1,) * 2)) & ~band
+    sample = roi[ring > 0] if (ring > 0).any() else roi.reshape(-1, 3)
+    lum = sample.sum(axis=1)
+    bg = np.median(sample[lum >= np.percentile(lum, 50)], axis=0)
+    comp = alpha * roi + (1 - alpha) * bg
+    # turn so the piece runs top to bottom, then crop around the band
+    v = (p[-1] - p[0]).astype(np.float64)
+    h_, w_ = band.shape
+    c = (w_ / 2, h_ / 2)
+
+    def turned(angle):
+        r = cv2.getRotationMatrix2D(c, angle, 1.0)
+        cos, sin = abs(r[0, 0]), abs(r[0, 1])
+        nw, nh = int(h_ * sin + w_ * cos) + 2, int(h_ * cos + w_ * sin) + 2
+        r[0, 2] += nw / 2 - c[0]
+        r[1, 2] += nh / 2 - c[1]
+        return r, nw, nh
+
+    ang = float(np.degrees(np.arctan2(v[0], v[1])))
+    rot, nw, nh = turned(-ang)
+    t = rot[:, :2] @ v
+    if abs(t[0]) > abs(t[1]):                          # turned the wrong way: use the other direction
+        rot, nw, nh = turned(ang)
+    out = cv2.warpAffine(comp, rot, (nw, nh), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT,
+                         borderValue=tuple(float(b) for b in bg))
+    bmask = cv2.warpAffine(band, rot, (nw, nh), flags=cv2.INTER_NEAREST)
+    ys, xs = np.nonzero(bmask)
+    if not len(xs):
+        return Image.fromarray(np.clip(comp, 0, 255).astype(np.uint8))
+    m = int(width * 0.35)
+    out = out[max(0, ys.min() - m):ys.max() + m + 1, max(0, xs.min() - m):xs.max() + m + 1]
+    if out.shape[0] < out.shape[1]:                    # keep it standing upright
+        out = np.rot90(out)
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+
+
+def _dense(line, W, H, n=60):
+    pts = np.array([[x * W, y * H] for x, y in line], np.float64)
+    seg = np.linalg.norm(np.diff(pts, axis=0), axis=1)
+    cum = np.concatenate([[0], np.cumsum(seg)])
+    if cum[-1] <= 0:
+        return pts
+    s = np.linspace(0, cum[-1], n)
+    return np.column_stack([np.interp(s, cum, pts[:, 0]), np.interp(s, cum, pts[:, 1])])
+
+
+def fit_widths(img: Image.Image, pieces: list[dict]) -> list[dict]:
+    """Work out each piece's width from the photo, not from the tracer's guess
+    (which is often far off): measure where the gold ends on each side of the
+    centre line, and never let a piece reach past the middle between it and a
+    neighbour it runs alongside (touching pieces). The traced width is only a
+    fallback."""
+    small = img.convert("RGB")
+    small.thumbnail((1200, 1200))
+    W0, H0 = img.size
+    bgr = cv2.cvtColor(np.asarray(small), cv2.COLOR_RGB2BGR)
+    gold = _gold_mask(bgr) > 0
+    H, W = gold.shape
+    dense = [_dense(p["line"], W, H, 80) for p in pieces]
+    out = []
+    for i, p in enumerate(pieces):
+        a = dense[i]
+        mid = a[8:-8] if len(a) > 24 else a                       # away from the tapering ends
+        # distance from this centre line to each neighbour's, where they run side by side
+        near_d = np.full(len(mid), np.inf)
+        for j, b in enumerate(dense):
+            if j != i:
+                d = np.sqrt(((mid[:, None, :] - b[None, :, :]) ** 2).sum(axis=2)).min(axis=1)
+                near_d = np.minimum(near_d, d)
+        side_by_side = near_d < 0.3 * W
+        neighbour = float(np.median(near_d[side_by_side])) if side_by_side.sum() >= len(mid) // 4 else None
+        reach = (neighbour / 2 if neighbour else 0.2 * W) * 1.15   # how far to look on each side
+        gap = max(2, int((neighbour or p["width"] * W * 1.5) * 0.12))
+        widths = []
+        for k in range(len(mid)):
+            c = mid[k]
+            nxt = a[min(len(a) - 1, k + 9)] - a[max(0, k + 7)] if len(a) > 24 else a[-1] - a[0]
+            n_ = np.linalg.norm(nxt)
+            if n_ == 0:
+                continue
+            nrm = np.array([-nxt[1], nxt[0]]) / n_
+            ext = []
+            for sign in (-1, 1):
+                last, step = 0, 0
+                while step < reach:
+                    step += 1
+                    x, y = (c + nrm * sign * step).astype(int)
+                    if not (0 <= x < W and 0 <= y < H):
+                        break
+                    if gold[y, x]:
+                        last = step
+                    elif step - last > gap:
+                        break
+                ext.append(min(last, neighbour / 2 if neighbour else last))
+            if min(ext) > 0:
+                widths.append(sum(ext))
+        width = p["width"] * W
+        if len(widths) >= len(mid) // 3:
+            width = float(np.median(widths)) * 1.06                # a little for the soft edges
+        if neighbour:
+            width = min(width, neighbour)
+        out.append(dict(p, width=max(width, 4) / W))
+    return out

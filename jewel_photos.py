@@ -146,7 +146,9 @@ look like. The finished photo must show exactly the same bracelet.
 
 === RULE 2 - REMOVE EVERYTHING THAT IS NOT THE JEWELLERY ===
 Remove the price/QR tag, its label text, string or thread, and any clear plastic
-holder, foam, bubble wrap or stand. Nothing of them may remain.
+holder, foam, bubble wrap or stand. Also remove any printed text, captions,
+weights, logos or watermarks on the photo, and any piece of a neighbouring item
+showing at the edges. Nothing of them may remain.
 
 === RULE 3 - PLACE THE PIECE PROPERLY ===
 In the photo the piece may be hanging from its tag, held up, or lying awkwardly.

@@ -801,18 +801,31 @@ html, body { overflow-x: clip; }
 .smodal .modal-card { width: min(820px, 100%); overflow: auto; }
 .split-body { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 18px; align-items: start; }
 @media (max-width: 680px) { .split-body { grid-template-columns: minmax(0, 1fr); } }
-.split-body .orig { border-radius: 12px; overflow: hidden; background: var(--sunken); }
-.split-body .orig img { width: 100%; }
+.sp-stage { position: relative; border-radius: 12px; overflow: hidden; background: var(--sunken); user-select: none; }
+.sp-stage img { width: 100%; display: block; }
+.sp-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: manipulation; }
+.sp-stage.adding svg { cursor: crosshair; }
+.sp-band { fill: none; stroke: rgba(236, 211, 159, .30); stroke-linecap: round; stroke-linejoin: round; cursor: pointer; }
+.sp-band.sel { stroke: rgba(236, 211, 159, .48); }
+.sp-line { fill: none; stroke: #ecd39f; stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.sp-line.sel { stroke: #fff4d6; stroke-width: 3; }
+.sp-h { fill: #ecd39f; stroke: #17130b; stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.sp-hit { fill: transparent; cursor: grab; touch-action: none; }
+.sp-num circle { fill: #17130b; stroke: #ecd39f; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.sp-num text { fill: #f3e7cf; font: 600 1px var(--body); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.sp-dot { fill: #ecd39f; stroke: #17130b; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.sp-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.sp-sel { display: inline-flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); }
+.sp-sel b { color: var(--fg); font-family: var(--mono); font-weight: 500; }
+.sp-sel label { display: inline-flex; gap: 8px; align-items: center; }
+.sp-sel input[type="range"] { width: 120px; accent-color: var(--gold); }
+#sp-hint { margin: 8px 0 0; }
 .split-pieces { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; align-content: start; }
 .split-pieces button { position: relative; display: grid; gap: 6px; justify-items: center; padding: 8px 6px 6px; border-radius: 12px;
   border: 1px solid var(--line-strong); background: var(--raised); cursor: pointer; font: 500 12px var(--mono); color: var(--muted); }
 .split-pieces button img { height: 190px; width: 100%; object-fit: contain; }
-.split-pieces button .tick { position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
-  border: 1.5px solid var(--line-strong); background: var(--surface); color: transparent; }
-.split-pieces button .tick svg { width: 12px; height: 12px; }
-.split-pieces button[aria-pressed="true"] { border-color: var(--gold); background: var(--gold-soft); color: var(--fg); }
-.split-pieces button[aria-pressed="true"] .tick { background: var(--gold); border-color: var(--gold); color: var(--on-gold); }
-.split-pieces button[aria-pressed="false"] img { opacity: .35; }
+.split-pieces button.sel { border-color: var(--gold); background: var(--gold-soft); color: var(--fg); }
+.split-pieces.busy img { opacity: .5; }
 .split-wait { display: grid; place-items: center; gap: 10px; padding: 40px 10px; color: var(--muted); font-size: 14px; text-align: center; }
 .split-wait b { font: italic 500 22px var(--display); color: var(--gold); }
 .vest { margin: 0; font-size: 13.5px; color: var(--muted); }
@@ -1272,10 +1285,24 @@ html, body { overflow-x: clip; }
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </div>
-    <div id="smod-wait" class="split-wait"><b>Finding the pieces…</b><span>This takes a few seconds.</span></div>
+    <div id="smod-wait" class="split-wait"><b>Finding the pieces…</b><span>Gemini is tracing each piece. This takes about 10 seconds.</span></div>
     <div id="smod-result" hidden>
       <div class="split-body">
-        <div class="orig"><img id="smod-preview" alt="The group photo with each piece found outlined and numbered"></div>
+        <div>
+          <div class="sp-stage" id="sp-stage">
+            <img id="smod-preview" alt="The group photo with each piece traced and numbered">
+            <svg id="sp-svg" aria-label="Traced pieces: drag the round handles to move a piece's ends"></svg>
+          </div>
+          <div class="sp-tools">
+            <button class="btn small" type="button" id="sp-add">+ Add a piece</button>
+            <span class="sp-sel" id="sp-sel" hidden>
+              <b id="sp-sel-n"></b>
+              <label for="sp-width">Width <input type="range" id="sp-width" min="0.5" max="1.8" step="0.02"></label>
+              <button class="btn small danger" type="button" id="sp-del"><span>Remove</span></button>
+            </span>
+          </div>
+          <p class="hint" id="sp-hint"></p>
+        </div>
         <div>
           <p class="vest" id="smod-sum" style="margin-bottom:10px"></p>
           <div class="split-pieces" id="smod-pieces"></div>
@@ -2130,13 +2157,18 @@ html, body { overflow-x: clip; }
   const drop = $("#drop"), input = $("#file-input");
   $("#pick-btn").addEventListener("click", e => { e.stopPropagation(); input.click(); });
 
-  /* ---------- split a group photo (several pieces side by side) ---------- */
-  const SP = { token: null, keep: new Set(), count: 0 };
+  /* ---------- split a group photo (several pieces side by side) ----------
+     Gemini traces each piece (a line down its middle and its width); the traces
+     are drawn over the photo and can be corrected: drag a round handle to move
+     an end, tap a piece to change its width or remove it, or add a missing one
+     by tapping its two ends. */
+  const SP = { token: null, pieces: [], size: [1, 1], sel: null, adding: null, drag: null, timer: null, thumbs: [] };
+  const svgEl = $("#sp-svg");
   $("#split-btn").addEventListener("click", e => { e.stopPropagation(); $("#split-input").click(); });
   $("#split-input").addEventListener("change", async () => {
     const f = $("#split-input").files[0]; $("#split-input").value = "";
     if (!f) return;
-    SP.token = null; SP.keep.clear();
+    Object.assign(SP, { token: null, pieces: [], sel: null, adding: null, drag: null, thumbs: [] });
     $("#smod-wait").hidden = false; $("#smod-result").hidden = true; $("#smod-go").disabled = true;
     $("#smod-go").textContent = "Retouch pieces";
     $("#split-modal").hidden = false; document.body.style.overflow = "hidden";
@@ -2147,32 +2179,143 @@ html, body { overflow-x: clip; }
       if (r.status === 401) { location.href = "/login"; return; }
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "The photo couldn't be split.");
-      SP.token = d.token; SP.count = d.pieces.length;
-      d.pieces.forEach(pc => SP.keep.add(pc.n));
-      $("#smod-preview").src = d.preview;
-      $("#smod-pieces").innerHTML = d.pieces.map(pc => `<button type="button" data-n="${pc.n}" aria-pressed="true" aria-label="Piece ${pc.n}">
-          <img src="${pc.thumb}" alt=""><span class="tick">${CHECK}</span><span>${pc.n}</span></button>`).join("");
-      $("#smod-pieces").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
-        const n = +b.dataset.n;
-        SP.keep.has(n) ? SP.keep.delete(n) : SP.keep.add(n);
-        b.setAttribute("aria-pressed", String(SP.keep.has(n)));
-        splitSummary();
-      }));
-      splitSummary();
+      SP.token = d.token; SP.size = d.size; SP.thumbs = d.thumbs;
+      SP.pieces = d.pieces.map(pc => ({ ...pc, base: pc.width }));
+      $("#smod-preview").src = d.image;
+      $("#sp-hint").textContent = d.source === "ai"
+        ? "Check each piece. Drag a round handle to move an end, tap a piece to change its width or remove it."
+        : "Gemini wasn't available, so pieces were found by colour. Check them carefully and correct any that are wrong.";
       $("#smod-wait").hidden = true; $("#smod-result").hidden = false;
+      spRender(); spThumbs();
     } catch (err) {
-      $("#smod-wait").innerHTML = `<b>Couldn't split this photo</b><span>${esc(err.message)}</span>`;
+      $("#smod-wait").innerHTML = `<b>Couldn't read this photo</b><span>${esc(err.message)}</span>`;
     }
   });
-  function splitSummary() {
-    const n = SP.keep.size;
-    $("#smod-sum").innerHTML = `Found <b>${SP.count}</b> pieces. Tap a piece to leave it out.`;
+
+  const spPt = e => {
+    const pt = svgEl.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const q = pt.matrixTransform(svgEl.getScreenCTM().inverse());
+    return [Math.min(1, Math.max(0, q.x / SP.size[0])), Math.min(1, Math.max(0, q.y / SP.size[1]))];
+  };
+  function spSort() {
+    SP.pieces.sort((a, b) => a.line.reduce((t, p) => t + p[0], 0) / a.line.length - b.line.reduce((t, p) => t + p[0], 0) / b.line.length);
+  }
+  function spRender() {
+    const [w, h] = SP.size, r = Math.max(w, h) * 0.013;
+    svgEl.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    $("#sp-stage").classList.toggle("adding", !!SP.adding);
+    let out = "";
+    SP.pieces.forEach((pc, i) => {
+      const pts = pc.line.map(([x, y]) => `${(x * w).toFixed(1)},${(y * h).toFixed(1)}`).join(" ");
+      const sel = pc === SP.sel ? " sel" : "";
+      out += `<polyline class="sp-band${sel}" data-i="${i}" points="${pts}" stroke-width="${(pc.width * w).toFixed(1)}"/>`;
+      out += `<polyline class="sp-line${sel}" points="${pts}"/>`;
+      [0, pc.line.length - 1].forEach((k, e) => {
+        const [x, y] = pc.line[k];
+        out += `<circle class="sp-h" cx="${x * w}" cy="${y * h}" r="${r}"/>`;
+        out += `<circle class="sp-hit" data-i="${i}" data-end="${e}" cx="${x * w}" cy="${y * h}" r="${r * 2.6}"/>`;
+      });
+      const [x0, y0] = pc.line[0];
+      const ny = Math.max(r * 1.6, y0 * h - r * 3.2);
+      out += `<g class="sp-num" transform="translate(${x0 * w} ${ny}) scale(${r * 1.4})"><circle r="1"/><text y="0.05">${i + 1}</text></g>`;
+    });
+    if (SP.adding && SP.adding.first) {
+      const [x, y] = SP.adding.first;
+      out += `<circle class="sp-dot" cx="${x * w}" cy="${y * h}" r="${r}"/>`;
+    }
+    svgEl.innerHTML = out;
+    const n = SP.pieces.length;
+    $("#smod-sum").innerHTML = n ? `<b>${n}</b> piece${n > 1 ? "s" : ""} marked. Each becomes its own photo.` : "No pieces marked yet. Use <b>+ Add a piece</b>.";
     $("#smod-go").disabled = !n;
     $("#smod-go").textContent = n ? `Retouch ${n} piece${n > 1 ? "s" : ""}` : "Retouch pieces";
+    const i = SP.pieces.indexOf(SP.sel);
+    $("#sp-sel").hidden = i < 0;
+    if (i >= 0) {
+      $("#sp-sel-n").textContent = `Piece ${i + 1}`;
+      $("#sp-width").value = (SP.sel.width / (SP.sel.base || SP.sel.width)).toFixed(2);
+    }
   }
+  function spThumbs() {
+    const box = $("#smod-pieces");
+    box.classList.remove("busy");
+    box.innerHTML = SP.thumbs.map((t, i) => `<button type="button" data-i="${i}" class="${SP.pieces[i] === SP.sel ? "sel" : ""}"
+        aria-label="Piece ${i + 1}"><img src="${t}" alt=""><span>${i + 1}</span></button>`).join("");
+    box.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { SP.sel = SP.pieces[+b.dataset.i]; spRender(); spThumbs(); }));
+  }
+  function spChanged() {                               // re-cut the thumbnails a moment after the last change
+    spSort(); spRender();
+    $("#smod-pieces").classList.add("busy");
+    clearTimeout(SP.timer);
+    SP.timer = setTimeout(async () => {
+      try {
+        const r = await api("/api/split/cut", { method: "POST", body: JSON.stringify({ token: SP.token, pieces: SP.pieces }) });
+        SP.thumbs = r.thumbs; spThumbs();
+      } catch (err) { toast(err.message, true); }
+    }, 450);
+  }
+  svgEl.addEventListener("pointerdown", e => {
+    const t = e.target;
+    if (SP.adding) {
+      const p = spPt(e);
+      if (!SP.adding.first) { SP.adding.first = p; $("#sp-hint").textContent = "Now tap the other end of the same piece."; spRender(); return; }
+      const widths = SP.pieces.map(pc => pc.width).sort((a, b) => a - b);
+      const width = widths.length ? widths[Math.floor(widths.length / 2)] : 0.06;
+      const [a, b] = [SP.adding.first, p];
+      const line = [0, 0.25, 0.5, 0.75, 1].map(k => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]);
+      const pc = { line, width, base: width, label: "added" };
+      SP.pieces.push(pc); SP.sel = pc; SP.adding = null;
+      $("#sp-add").textContent = "+ Add a piece";
+      $("#sp-hint").textContent = "Piece added. Adjust its width if needed.";
+      spChanged();
+      return;
+    }
+    if (t.dataset.end !== undefined) {
+      const pc = SP.pieces[+t.dataset.i];
+      const L = pc.line, seg = [0];
+      for (let k = 1; k < L.length; k++) seg.push(seg[k - 1] + Math.hypot(L[k][0] - L[k - 1][0], L[k][1] - L[k - 1][1]));
+      const tot = seg[seg.length - 1] || 1;
+      SP.drag = { pc, end: +t.dataset.end, start: L.map(p => [...p]), frac: seg.map(v => v / tot), from: spPt(e) };
+      SP.sel = pc;
+      svgEl.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
+    if (t.dataset.i !== undefined) { SP.sel = SP.pieces[+t.dataset.i]; spRender(); spThumbs(); }
+  });
+  svgEl.addEventListener("pointermove", e => {
+    const d = SP.drag; if (!d) return;
+    const p = spPt(e), dx = p[0] - d.from[0], dy = p[1] - d.from[1];
+    d.pc.line = d.start.map(([x, y], k) => {                // move the dragged end, the rest follows smoothly
+      const wgt = d.end === 0 ? 1 - d.frac[k] : d.frac[k];
+      return [Math.min(1, Math.max(0, x + dx * wgt)), Math.min(1, Math.max(0, y + dy * wgt))];
+    });
+    spRender();
+  });
+  const endDrag = () => { if (SP.drag) { SP.drag = null; spChanged(); } };
+  svgEl.addEventListener("pointerup", endDrag);
+  svgEl.addEventListener("pointercancel", endDrag);
+  $("#sp-width").addEventListener("input", e => {
+    if (!SP.sel) return;
+    SP.sel.width = (SP.sel.base || SP.sel.width) * +e.target.value;
+    spRender();
+  });
+  $("#sp-width").addEventListener("change", spChanged);
+  $("#sp-del").addEventListener("click", () => {
+    if (!SP.sel) return;
+    SP.pieces = SP.pieces.filter(pc => pc !== SP.sel); SP.sel = null;
+    spChanged();
+  });
+  $("#sp-add").addEventListener("click", () => {
+    if (SP.adding) { SP.adding = null; $("#sp-add").textContent = "+ Add a piece"; $("#sp-hint").textContent = ""; spRender(); return; }
+    SP.adding = { first: null }; SP.sel = null;
+    $("#sp-add").textContent = "Cancel adding";
+    $("#sp-hint").textContent = "Tap one end of the piece on the photo, then the other end.";
+    spRender();
+  });
   function closeSplit() {
     $("#split-modal").hidden = true;
-    $("#smod-wait").innerHTML = "<b>Finding the pieces…</b><span>This takes a few seconds.</span>";
+    clearTimeout(SP.timer);
+    $("#smod-wait").innerHTML = "<b>Finding the pieces…</b><span>Gemini is tracing each piece. This takes about 10 seconds.</span>";
     if ($("#lb").hidden) document.body.style.overflow = "";
   }
   $("#smod-close").addEventListener("click", closeSplit);
@@ -2180,8 +2323,9 @@ html, body { overflow-x: clip; }
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#split-modal").hidden) { e.stopImmediatePropagation(); closeSplit(); } }, true);
   $("#smod-go").addEventListener("click", async () => {
     const btn = $("#smod-go"); btn.disabled = true;
+    clearTimeout(SP.timer);
     try {
-      const r = await api("/api/split/confirm", { method: "POST", body: JSON.stringify({ token: SP.token, keep: [...SP.keep] }) });
+      const r = await api("/api/split/confirm", { method: "POST", body: JSON.stringify({ token: SP.token, pieces: SP.pieces }) });
       toast(`${r.saved.length} piece${r.saved.length > 1 ? "s" : ""} added to the bench, each retouched on its own.`);
       closeSplit(); setView("studio"); poll(true);
     } catch (err) { toast(err.message, true); btn.disabled = false; }

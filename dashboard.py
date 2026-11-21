@@ -744,7 +744,7 @@ def _purge_splits():
 
 @app.post("/api/split/preview")
 def api_split_preview():
-    """Find the pieces in a group photo and show them before anything is retouched."""
+    """Trace the pieces in a group photo (Gemini) and show them to check and correct."""
     f = request.files.get("photo")
     if not f:
         return jsonify(error="Choose a group photo first."), 400
@@ -754,48 +754,80 @@ def api_split_preview():
     except Exception:
         return jsonify(error="That file couldn't be opened as a photo. Use a JPG or PNG."), 400
     _purge_splits()
-    masks, _ = group_split.detect(img)
-    if len(masks) < 2:
-        return jsonify(error="Fewer than two pieces were found in this photo. Upload it normally instead, "
-                             "or photograph the pieces with a little space between them on a plain background."), 422
+    pieces, source = group_split.find_pieces(client, img)
     token = uuid.uuid4().hex[:12]
     d = SPLIT_DIR / token
     d.mkdir(parents=True)
     stem = jp.safe_filename(Path(f.filename or "group").stem) or "group"
     img.save(d / "original.jpg", "JPEG", quality=95)
-    group_split.preview(img, masks).save(d / "preview.jpg", "JPEG", quality=88)
-    pieces = []
-    for i in range(len(masks)):
-        cut = group_split.cut_out(img, masks, i)
-        cut.save(d / f"piece{i + 1}.jpg", "JPEG", quality=95)
-        th = cut.copy()
-        th.thumbnail((360, 720))
-        th.save(d / f"thumb{i + 1}.jpg", "JPEG", quality=85)
-        pieces.append({"n": i + 1, "thumb": f"/files/splits/{token}/thumb{i + 1}.jpg", "size": cut.size})
-    (d / "meta.json").write_text(json.dumps({"stem": stem, "count": len(masks)}), encoding="utf-8")
-    return jsonify(token=token, stem=stem, preview=f"/files/splits/{token}/preview.jpg", pieces=pieces)
+    shown = img.copy()
+    shown.thumbnail((1400, 1400))
+    shown.save(d / "display.jpg", "JPEG", quality=88)
+    (d / "meta.json").write_text(json.dumps({"stem": stem, "source": source}), encoding="utf-8")
+    return jsonify(token=token, stem=stem, source=source, image=f"/files/splits/{token}/display.jpg",
+                   size=list(shown.size), pieces=pieces, thumbs=_split_thumbs(d, pieces))
+
+
+def _split_thumbs(d: Path, pieces: list[dict]) -> list[str]:
+    """Cut each piece from the display-size photo for the preview thumbnails."""
+    shown = Image.open(d / "display.jpg")
+    ver = uuid.uuid4().hex[:6]
+    for old in d.glob("thumb-*.jpg"):
+        old.unlink(missing_ok=True)
+    urls = []
+    for i, p in enumerate(pieces):
+        cut = group_split.cut_along(shown, p)
+        cut.thumbnail((300, 600))
+        name = f"thumb-{ver}-{i + 1}.jpg"
+        cut.save(d / name, "JPEG", quality=85)
+        urls.append(f"/files/splits/{d.name}/{name}")
+    return urls
+
+
+def _split_pieces(body) -> list[dict] | None:
+    raw = body.get("pieces")
+    if not isinstance(raw, list) or len(raw) > 30:
+        return None
+    pieces = [group_split.clean_piece(p) for p in raw if isinstance(p, dict)]
+    return [p for p in pieces if p]
+
+
+@app.post("/api/split/cut")
+def api_split_cut():
+    """New thumbnails after the traces were corrected."""
+    body = request.json or {}
+    token = _safe_key(body.get("token"))
+    d = SPLIT_DIR / (token or "")
+    if not token or not (d / "meta.json").is_file():
+        return jsonify(error="That group photo has expired. Upload it again."), 404
+    pieces = _split_pieces(body)
+    if pieces is None:
+        return jsonify(error="Something was wrong with the pieces."), 400
+    return jsonify(thumbs=_split_thumbs(d, pieces))
 
 
 @app.post("/api/split/confirm")
 def api_split_confirm():
-    """Put the chosen pieces into the queue, one photo each."""
+    """Cut each piece from the full-size photo and put it in the queue, one photo each."""
     body = request.json or {}
     token = _safe_key(body.get("token"))
     d = SPLIT_DIR / (token or "")
     if not token or not (d / "meta.json").is_file():
         return jsonify(error="That group photo has expired. Upload it again."), 404
     meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
-    keep = sorted({int(n) for n in body.get("keep") or [] if str(n).isdigit() and 1 <= int(n) <= meta["count"]})
-    if not keep:
-        return jsonify(error="Choose at least one piece."), 400
+    pieces = _split_pieces(body)
+    if not pieces:
+        return jsonify(error="Mark at least one piece."), 400
+    original = Image.open(d / "original.jpg")
     jp.INPUT_DIR.mkdir(exist_ok=True)
     saved = []
-    for n in keep:
+    for n, p in enumerate(pieces, start=1):
+        cut = group_split.cut_along(original, p)
         with lock:
             dest = jp.unique_path(jp.INPUT_DIR / f"{meta['stem']}_b{n}.jpg")
             while dest.name.lower() in by_file:
                 dest = jp.unique_path(dest.with_name(f"{dest.stem}_x.jpg"))
-            shutil.copy2(d / f"piece{n}.jpg", dest)
+            cut.save(dest, "JPEG", quality=95)
             job = new_job("new", file=dest.name, name=dest.stem)
             by_file[dest.name.lower()] = job["id"]
             seen_sizes[dest.name.lower()] = dest.stat().st_size
@@ -806,15 +838,15 @@ def api_split_confirm():
     shutil.copy2(d / "original.jpg", jp.unique_path(groups / f"{meta['stem']}.jpg"))
     shutil.rmtree(d, ignore_errors=True)
     jp.log({"source": f"{meta['stem']} (group)", "qr_id": "", "status": "split", "output": "",
-            "note": f"group photo split into {len(saved)}: " + ", ".join(saved)})
+            "note": f"group photo split into {len(saved)} ({meta.get('source')}): " + ", ".join(saved)})
     return jsonify(saved=saved)
 
 
 @app.get("/files/splits/<token>/<fname>")
 def files_splits(token, fname):
-    if not _safe_key(token) or not re.fullmatch(r"(preview|thumb\d+)\.jpg", fname):
+    if not _safe_key(token) or not re.fullmatch(r"(display|thumb-[0-9a-f]{6}-\d+)\.jpg", fname):
         abort(404)
-    return send_from_directory(SPLIT_DIR / token, fname, max_age=0)
+    return send_from_directory(SPLIT_DIR / token, fname, max_age=3600)
 
 
 @app.post("/api/upload")
