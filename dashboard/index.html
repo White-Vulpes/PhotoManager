@@ -582,6 +582,7 @@ html, body { overflow-x: clip; }
 .odoo-how { margin: 0; font-size: 13px; color: var(--muted); max-width: 60ch; }
 .btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
 .btn.off { opacity: .45; }
+.lb-addtag .btn { justify-self: start; }
 @media (max-width: 640px) { .odoo-list .hide-sm { display: none; } .modal-card { padding: 18px; } }
 
 /* ---------- app shell: sidebar (wide) / drawer (phone) ---------- */
@@ -1131,13 +1132,18 @@ html, body { overflow-x: clip; }
   </div>
   <aside class="lb-panel">
     <div>
-      <p class="eyebrow">Finished piece</p>
+      <p class="eyebrow" id="lb-eyebrow">Finished piece</p>
       <h2 id="lb-id">LRG-0000</h2>
       <p class="when" id="lb-when"></p>
     </div>
     <div id="lb-weights-wrap">
       <dl class="weights" id="lb-weights"></dl>
       <p class="rawqr" id="lb-raw"></p>
+    </div>
+    <div class="lb-addtag" id="lb-noqr" hidden>
+      <p class="eyebrow">No QR yet</p>
+      <p class="lb-addtag-sub" id="lb-noqr-sub"></p>
+      <button class="btn small" type="button" id="lb-noqr-go">Add its tag or new-product details</button>
     </div>
     <div class="lb-addtag" id="lb-addtag" hidden>
       <p class="eyebrow">No tag details yet</p>
@@ -1606,7 +1612,7 @@ html, body { overflow-x: clip; }
     // collection
     const q = S.search.trim().toLowerCase();
     const items = lib.collection.filter(c => !q || c.name.toLowerCase().includes(q) || (c.full_qr || "").toLowerCase().includes(q));
-    S.lbList = items;
+    S.lbList = S.lbMode === "noqr" ? lib.needs_id.map(noqrItem) : items;
     const busy = new Set((S.st?.jobs || []).filter(j => j.kind === "redo" && ["queued", "working"].includes(j.status)).map(j => j.name));
     reconcile($("#grid"), items, c => c.name, c => {
       const f = document.createElement("figure");
@@ -1931,7 +1937,7 @@ html, body { overflow-x: clip; }
         <button type="button" data-mode="tag" aria-pressed="true">It has a tag</button>
         <button type="button" data-mode="new" aria-pressed="false">New product</button>
       </div>`;
-    el.querySelectorAll(".pair img").forEach(img => img.addEventListener("click", () => window.open(img.src, "_blank")));
+    el.querySelectorAll(".pair img").forEach(img => img.addEventListener("click", () => openNoqr(el.dataset.key)));
     const np = buildNewProduct(el);
     el._setMode = mode => {
       el.querySelectorAll(".mode button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
@@ -1999,8 +2005,24 @@ html, body { overflow-x: clip; }
   }
 
   /* ---------- lightbox ---------- */
+  /* photos with no QR, in the same before/after viewer */
+  function noqrItem(n) {
+    const np = n.new_product;
+    return { kind: "no_qr", name: n.stem, url: n.url, before: n.before, mtime: n.mtime,
+      weights: np ? npWeights(np) : {}, label: np ? npLabel(np) : null, new_product: np,
+      details_url: np ? `/files/details/no_qr/${encodeURIComponent(n.stem)}.jpg?v=${Math.round(n.mtime)}` : null,
+      has_original: n.has_original };
+  }
+  function openNoqr(stem) {
+    if (!S.lib) return;
+    S.lbMode = "noqr";
+    S.lbList = S.lib.needs_id.map(noqrItem);
+    const i = S.lbList.findIndex(c => c.name === stem);
+    if (i >= 0) openAt(i);
+  }
   function openByName(name) {
     if (!S.lib) return;
+    if (S.lbMode === "noqr") { S.lbMode = "piece"; renderLibrary(); }
     S.search && (S.lbList.some(c => c.name === name) || ($("#search").value = "", S.search = "", renderLibrary()));
     const idx = S.lbList.findIndex(c => c.name === name);
     if (idx < 0) { refreshLib().then(() => { const i = S.lbList.findIndex(c => c.name === name); if (i >= 0) openAt(i); }); return; }
@@ -2024,8 +2046,14 @@ html, body { overflow-x: clip; }
     if (c.before) setImg($("#lb-before"), c.before);
     $("#lb-after").alt = `Retouched photo of ${c.name}`;
     $("#lb-before").alt = `Original photo of ${c.name}`;
-    $("#lb-id").textContent = c.name;
-    $("#lb-when").textContent = "Saved " + fmtWhen(c.mtime);
+    const noqr = c.kind === "no_qr";
+    $("#lb-eyebrow").textContent = noqr ? (c.new_product ? "New product · no QR yet" : "No QR yet") : "Finished piece";
+    $("#lb-id").textContent = noqr && c.label ? c.label : c.name;
+    $("#lb-when").textContent = (noqr && c.label ? `${c.name} · ` : "") + "Saved " + fmtWhen(c.mtime);
+    $("#lb-noqr").hidden = !noqr;
+    if (noqr) $("#lb-noqr-sub").textContent = c.new_product
+      ? "Saved as a new product. It gets its Odoo barcode once you export and import it."
+      : "Add the QR ID from its tag, or save it as a new product.";
     const w = c.weights || {};
     const cells = [["GWT", "Gross wt"], ["NWT", "Net wt"], ["SWT", "Stone wt"], ["SOL", "Solitaire"], ["CL", "CL"]]
       .filter(([k]) => w[k]).map(([k, l]) => `<div><dt>${l}</dt><dd>${esc(w[k])}</dd></div>`);
@@ -2033,8 +2061,8 @@ html, body { overflow-x: clip; }
     $("#lb-weights").style.gridTemplateColumns = `repeat(${Math.max(cells.length, 1)}, minmax(0,1fr))`;
     $("#lb-weights-wrap").hidden = !cells.length;
     const add = $("#lb-addtag"), slot = $("#lb-addtag-form");
-    add.hidden = cells.length > 0;
-    if (!cells.length && slot.dataset.name !== c.name) {
+    add.hidden = cells.length > 0 || noqr;
+    if (!noqr && !cells.length && slot.dataset.name !== c.name) {
       slot.dataset.name = c.name;
       slot.innerHTML = "";
       slot.appendChild(buildTagForm({
@@ -2048,24 +2076,32 @@ html, body { overflow-x: clip; }
         },
       }));
     }
-    $("#lb-raw").textContent = c.weights_from === "odoo" ? "Weights from Odoo" : (c.full_qr || "");
-    $("#lb-tag").textContent = c.tag_kind === "odoo" ? "Odoo tag" : "Supplier tag";
+    $("#lb-raw").textContent = noqr ? (c.new_product ? "Weights you entered for the new product" : "")
+      : c.weights_from === "odoo" ? "Weights from Odoo" : (c.full_qr || "");
+    $("#lb-tag").textContent = noqr ? "None yet" : c.tag_kind === "odoo" ? "Odoo tag" : "Supplier tag";
     $("#lb-style").textContent = c.style ? styleLabel(c.style) : "Not recorded";
-    $("#lb-file").textContent = `${c.name}.jpg`;
-    $("#lb-odoo").textContent = c.in_odoo == null ? "Not checked"
+    $("#lb-file").textContent = noqr ? `no_qr/${c.name}.jpg` : `${c.name}.jpg`;
+    $("#lb-odoo").textContent = noqr ? (c.new_product ? "Goes into the next Odoo export" : "Not in Odoo")
+      : c.in_odoo == null ? "Not checked"
       : !c.in_odoo ? "Not in Odoo yet (use Export to Odoo)"
       : c.odoo_photo === "linked" ? "In Odoo, photo linked" : "In Odoo, photo not linked yet";
     $("#lb-download").href = c.url.split("?")[0] + "?download=1";
-    $("#lb-download-details").href = (c.details_url || "").split("?")[0] + "?download=1";
+    const dd = $("#lb-download-details");
+    dd.href = c.details_url ? c.details_url.split("?")[0] + "?download=1" : "#";
+    dd.classList.toggle("off", !c.details_url);
+    dd.title = c.details_url ? "The photo with its ID and weights on it"
+      : "Save it as a new product (or add its tag) first, so there are details to show.";
     const busy = (S.st?.jobs || []).some(j => j.kind === "redo" && j.name === c.name && ["queued", "working"].includes(j.status));
     const redo = $("#lb-redo");
     redo.disabled = busy || !c.has_original;
     redo.textContent = busy ? "Regenerating…" : "Regenerate";
-    redo.title = c.has_original ? "" : "The original photo isn't in input/done, so this piece can't be regenerated.";
+    redo.title = c.has_original ? "" : "The original photo is missing, so this can't be regenerated.";
     const del = $("#lb-delete");
     if (del.dataset.for !== c.name) { disarm(del); del.dataset.for = c.name; }
     del.disabled = busy;
     del.title = c.in_odoo ? "Odoo keeps its copy of the photo; this only removes it here." : "";
+    del.dataset.label = noqr ? "Delete photo" : "Delete piece";
+    if (!del.classList.contains("armed")) del.querySelector("span").textContent = del.dataset.label;
   }
   function closeLb() {
     $("#lb").hidden = true; document.body.style.overflow = "";
@@ -2092,7 +2128,7 @@ html, body { overflow-x: clip; }
   });
   armDelete($("#lb-delete"), async () => {
     const c = S.lbList[S.lbIndex]; if (!c) return;
-    if (await deleteItem("piece", c.name, c.name)) closeLb();
+    if (await deleteItem(c.kind === "no_qr" ? "needs_id" : "piece", c.name, c.label || c.name)) closeLb();
   });
   $("#lb-redo").addEventListener("click", async () => {
     const c = S.lbList[S.lbIndex]; if (!c) return;
@@ -2935,7 +2971,16 @@ html, body { overflow-x: clip; }
     } catch (err) { toast(err.message, true); }
     finally { btn.disabled = false; }
   });
-  $("#lb-video").addEventListener("click", () => { const c = S.lbList[S.lbIndex]; if (c) openVideo("piece", c.name); });
+  $("#lb-video").addEventListener("click", () => { const c = S.lbList[S.lbIndex]; if (c) openVideo(c.kind === "no_qr" ? "no_qr" : "piece", c.name); });
+  $("#lb-download-details").addEventListener("click", e => {
+    if (e.currentTarget.classList.contains("off")) { e.preventDefault(); toast(e.currentTarget.title); }
+  });
+  $("#lb-noqr-go").addEventListener("click", () => {
+    const c = S.lbList[S.lbIndex]; if (!c) return;
+    closeLb(); setView("noqr");
+    const card = $(`#needs [data-key="${CSS.escape(c.name)}"]`);
+    if (card) { card.scrollIntoView({ behavior: "smooth", block: "center" }); card.querySelector("input")?.focus({ preventScroll: true }); }
+  });
 
   /* ---------- polling ---------- */
   let timer = null;
