@@ -62,8 +62,8 @@ ZOOM_MARGIN = 1.3         # space around the piece: 1.15 = very tight, 1.5 = loo
 MIN_UPLOAD_PX = 1024      # small crops are enlarged to at least this
 MAX_UPLOAD_PX = 2048      # and shrunk to at most this
 SAVE_PREPARED = True      # keep a copy of what the AI receives in prepared/
-AI_FRAMING = True         # Gemini finds the piece (ignoring hands, boxes, foam, tags) before framing;
-                          # bracelets and chains are cut out on their own. Falls back to the colour method.
+AI_FRAMING = False        # True: Gemini finds the piece before framing and cuts bracelets out on their own.
+                          # Off: it could clip parts of bracelets. The colour method frames every photo.
 LOW_RES_PX = 2000         # photos smaller than this (long side) are flagged: usually a WhatsApp copy
 PREPARED_DIR = BASE_DIR / "prepared"
 JPEG_QUALITY = 95
