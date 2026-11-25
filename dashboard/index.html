@@ -846,6 +846,7 @@ html, body { overflow-x: clip; }
   animation: rise .25s ease-out both;
 }
 .toast.err { background: var(--bad); color: #fff; }
+.job-warn { margin: 6px 0 0; font-size: 12.5px; color: var(--attn); }
 .toast { display: flex; align-items: center; gap: 14px; }
 .toast button {
   flex: none; margin-left: auto; height: 30px; padding: 0 14px; border-radius: 999px; cursor: pointer;
@@ -1513,6 +1514,7 @@ html, body { overflow-x: clip; }
         <div class="job-sub"></div>
         <ol class="steps"></ol>
         <p class="job-err" hidden></p>
+        <p class="job-warn" hidden></p>
       </div>
       <div class="job-actions"></div>`;
     return el;
@@ -1551,6 +1553,8 @@ html, body { overflow-x: clip; }
     }
     const err = el.querySelector(".job-err");
     err.hidden = !job.error; err.textContent = job.error || "";
+    const warn = el.querySelector(".job-warn");
+    warn.hidden = !job.warning; warn.textContent = job.warning || "";
 
     const acts = el.querySelector(".job-actions");
     const key = job.status + (job.output || "") + (job.video || "");
@@ -2218,9 +2222,9 @@ html, body { overflow-x: clip; }
       SP.token = d.token; SP.size = d.size; SP.thumbs = d.thumbs;
       SP.pieces = d.pieces.map(pc => ({ ...pc, base: pc.width }));
       $("#smod-preview").src = d.image;
-      $("#sp-hint").textContent = d.source === "ai"
+      $("#sp-hint").textContent = (d.warning ? d.warning + " " : "") + (d.source === "ai"
         ? "Check each piece. Drag a round handle to move an end, tap a piece to change its width or remove it."
-        : "Gemini wasn't available, so pieces were found by colour. Check them carefully and correct any that are wrong.";
+        : "Gemini wasn't available, so pieces were found by colour. Check them carefully and correct any that are wrong.");
       $("#smod-wait").hidden = true; $("#smod-result").hidden = false;
       spRender(); spThumbs();
     } catch (err) {
@@ -2401,7 +2405,10 @@ html, body { overflow-x: clip; }
       xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded); };
       xhr.onload = () => {
         if (xhr.status === 401) { location.href = "/login"; return reject(new Error("signed out")); }
-        xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`HTTP ${xhr.status}`));
+        if (xhr.status >= 200 && xhr.status < 300) {
+          let d = {}; try { d = JSON.parse(xhr.responseText); } catch (e) {}
+          resolve(d);
+        } else reject(new Error(`HTTP ${xhr.status}`));
       };
       xhr.onerror = () => reject(new Error("network"));
       xhr.send(fd);
@@ -2411,7 +2418,7 @@ html, body { overflow-x: clip; }
     uploading = true;
     const bar = $("#upbar"), fill = $("#upfill"), txt = $("#uptext");
     bar.hidden = false;
-    let done = 0, failed = 0, sentBytes = 0;
+    let done = 0, failed = 0, sentBytes = 0, lowRes = 0;
     while (uploadQueue.length) {
       const total = sentBytes + uploadQueue.reduce((n, f) => n + f.size, 0);
       const count = done + failed + uploadQueue.length;
@@ -2422,7 +2429,7 @@ html, body { overflow-x: clip; }
         txt.textContent = `Uploading ${done + failed + 1} of ${count} · ${p}%`;
       };
       show(0);
-      try { await sendOne(file, show); done++; poll(true); }
+      try { const d = await sendOne(file, show); done++; lowRes += (d.low_res || []).length; poll(true); }
       catch (e) { failed++; }
       sentBytes += file.size;
     }
@@ -2430,6 +2437,8 @@ html, body { overflow-x: clip; }
     uploading = false;
     if (done) toast(`${done} photograph${done > 1 ? "s" : ""} added to the bench.`);
     if (failed) toast(`${failed} upload${failed > 1 ? "s" : ""} failed. Check your connection and try those again.`, true);
+    if (lowRes) toast(`${lowRes} photo${lowRes > 1 ? "s are" : " is"} low resolution, probably a WhatsApp copy. `
+      + "For the best results upload the original from the phone.", true);
   }
 
   /* ---------- views (sidebar on wide screens, drawer on phones) ---------- */

@@ -216,6 +216,19 @@ def make_thumb(src: Path, key: str) -> str | None:
         return None
 
 
+def low_res_note(path: Path) -> str | None:
+    """A warning for photos too small for good results (usually a WhatsApp copy)."""
+    try:
+        with Image.open(path) as im:
+            w, h = im.size
+    except Exception:
+        return None
+    if max(w, h) >= jp.LOW_RES_PX:
+        return None
+    return (f"Low resolution ({w}×{h}): probably a WhatsApp or screenshot copy. "
+            "Upload the original photo from the phone for much better detail.")
+
+
 def new_job(kind: str, **fields) -> dict:
     jid = uuid.uuid4().hex[:10]
     job = {
@@ -402,6 +415,7 @@ def scanner():
                         job = new_job("new", file=p.name, name=p.stem)
                         by_file[key] = job["id"]
                         job["thumb"] = make_thumb(p, job["id"])
+                        job["warning"] = low_res_note(p)
                     if client is None or not stable:
                         continue
                     job["submitted"] = True
@@ -763,8 +777,9 @@ def api_split_preview():
     shown = img.copy()
     shown.thumbnail((1400, 1400))
     shown.save(d / "display.jpg", "JPEG", quality=88)
-    (d / "meta.json").write_text(json.dumps({"stem": stem, "source": source}), encoding="utf-8")
-    return jsonify(token=token, stem=stem, source=source, image=f"/files/splits/{token}/display.jpg",
+    note = low_res_note(d / "original.jpg")
+    (d / "meta.json").write_text(json.dumps({"stem": stem, "source": source, "warning": note}), encoding="utf-8")
+    return jsonify(token=token, stem=stem, source=source, warning=note, image=f"/files/splits/{token}/display.jpg",
                    size=list(shown.size), pieces=pieces, thumbs=_split_thumbs(d, pieces))
 
 
@@ -832,6 +847,7 @@ def api_split_confirm():
             by_file[dest.name.lower()] = job["id"]
             seen_sizes[dest.name.lower()] = dest.stat().st_size
         job["thumb"] = make_thumb(dest, job["id"])
+        job["warning"] = meta.get("warning")
         saved.append(dest.name)
     groups = jp.INPUT_DIR / "groups"                     # keep the group photo for reference
     groups.mkdir(exist_ok=True)
@@ -852,7 +868,7 @@ def files_splits(token, fname):
 @app.post("/api/upload")
 def api_upload():
     files = request.files.getlist("files")
-    saved, skipped = [], []
+    saved, skipped, low_res = [], [], []
     jp.INPUT_DIR.mkdir(exist_ok=True)
     for f in files:
         ext = Path(f.filename or "").suffix.lower()
@@ -871,8 +887,11 @@ def api_upload():
             by_file[dest.name.lower()] = job["id"]
             seen_sizes[dest.name.lower()] = dest.stat().st_size   # complete: no copy wait
         job["thumb"] = make_thumb(dest, job["id"])
+        job["warning"] = low_res_note(dest)
         saved.append(dest.name)
-    return jsonify(saved=saved, skipped=skipped)
+        if job["warning"]:
+            low_res.append(dest.name)
+    return jsonify(saved=saved, skipped=skipped, low_res=low_res)
 
 
 @app.post("/api/style")

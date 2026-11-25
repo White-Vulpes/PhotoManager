@@ -41,7 +41,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from dotenv import load_dotenv
-from PIL import Image, ImageOps
+from PIL import Image, ImageCms, ImageOps
 
 # ----------------------------------------------------------------------------
 # Settings (edit these)
@@ -62,6 +62,9 @@ ZOOM_MARGIN = 1.3         # space around the piece: 1.15 = very tight, 1.5 = loo
 MIN_UPLOAD_PX = 1024      # small crops are enlarged to at least this
 MAX_UPLOAD_PX = 2048      # and shrunk to at most this
 SAVE_PREPARED = True      # keep a copy of what the AI receives in prepared/
+AI_FRAMING = True         # Gemini finds the piece (ignoring hands, boxes, foam, tags) before framing;
+                          # bracelets and chains are cut out on their own. Falls back to the colour method.
+LOW_RES_PX = 2000         # photos smaller than this (long side) are flagged: usually a WhatsApp copy
 PREPARED_DIR = BASE_DIR / "prepared"
 JPEG_QUALITY = 95
 WATCH_INTERVAL_SEC = 5
@@ -369,13 +372,15 @@ def find_jewellery_box(rgb: np.ndarray):
     return tuple(v / s for v in box)
 
 
-def square_zoom(img: Image.Image) -> Image.Image:
+def square_zoom(img: Image.Image, box=None) -> Image.Image:
     """Square (1:1) crop centred on the jewellery, zoomed so the piece fills
     the frame with ZOOM_MARGIN breathing room. Pads with edge colour if the
-    square would go past the photo border, so it is always exactly 1:1."""
+    square would go past the photo border, so it is always exactly 1:1.
+    `box` (x0, y0, x1, y1) is the piece when it was found another way."""
     rgb = np.array(img.convert("RGB"))
     H, W = rgb.shape[:2]
-    box = find_jewellery_box(rgb) if CROP_TO_JEWELLERY else None
+    if box is None:
+        box = find_jewellery_box(rgb) if CROP_TO_JEWELLERY else None
     if box is None:                      # not found: use the whole photo
         box = (0, 0, W, H)
         side = max(W, H)
@@ -396,8 +401,94 @@ def square_zoom(img: Image.Image) -> Image.Image:
     return sq
 
 
-def prepare_upload(img: Image.Image, name: str | None = None) -> bytes:
-    sq = square_zoom(img)
+FRAME_PROMPT = """\
+This product photo shows one jewellery piece (a ring, bracelet, chain, bangle,
+pendant, earrings...). It may be held in a hand, lying on foam, a box or a
+stand, with a price tag or QR label attached and a busy room behind it.
+Find the jewellery piece itself - not the tag or label, string, hand, foam,
+box, stand or anything else.
+Return JSON only:
+{"type": "ring|bracelet|chain|necklace|bangle|pendant|earrings|other",
+ "box_2d": [ymin, xmin, ymax, xmax],
+ "centre_line": [[y, x], ...]}
+box_2d tightly encloses the whole piece, normalised to 0-1000.
+For a bracelet, chain or necklace, centre_line traces its middle from the very
+tip of one end (including the clasp) to the very tip of the other, following
+its shape, as 6 to 14 points normalised to 0-1000; otherwise give []."""
+FLEXIBLE = {"bracelet", "chain", "necklace"}
+
+
+def ai_frame(client, img: Image.Image) -> tuple[Image.Image | None, str]:
+    """Frame the piece with Gemini's help. Returns (square image, how) or
+    (None, reason) to fall back to the colour method."""
+    import json as _json
+    import group_split as gs
+    from google.genai import types
+    small = img.convert("RGB")
+    small.thumbnail((gs.TRACE_PX, gs.TRACE_PX))
+    data = None
+    for model in gs.TRACE_MODELS:
+        try:
+            r = client.models.generate_content(
+                model=model, contents=[small, FRAME_PROMPT],
+                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0))
+            data = _json.loads(r.text)
+            break
+        except Exception:
+            continue
+    if isinstance(data, list) and data:
+        data = data[0]
+    if not isinstance(data, dict):
+        return None, "no answer"
+    kind = str(data.get("type") or "other").lower()
+    W, H = img.size
+    line = data.get("centre_line") or []
+    if kind in FLEXIBLE and len(line) >= 2:
+        try:
+            piece = {"line": [[min(max(float(x) / 1000, 0), 1), min(max(float(y) / 1000, 0), 1)] for y, x in line],
+                     "width": 0.08, "label": kind}
+        except (TypeError, ValueError):
+            piece = None
+        if piece:
+            piece = gs.fit_widths(img, [piece])[0]
+            cut = gs.cut_along(img, piece)
+            return _pad_square(cut), kind
+    box = data.get("box_2d") or []
+    try:
+        ymin, xmin, ymax, xmax = [float(v) for v in box]
+    except (TypeError, ValueError):
+        return None, "no box"
+    x0, x1 = sorted((xmin / 1000 * W, xmax / 1000 * W))
+    y0, y1 = sorted((ymin / 1000 * H, ymax / 1000 * H))
+    if x1 - x0 < 0.02 * W or y1 - y0 < 0.02 * H:
+        return None, "box too small"
+    return square_zoom(img, (x0, y0, x1, y1)), kind
+
+
+def _pad_square(img: Image.Image) -> Image.Image:
+    """Centre a cut-out piece on a square of its own background colour."""
+    rgb = np.array(img.convert("RGB"))
+    h, w = rgb.shape[:2]
+    edge = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+    bg = tuple(int(v) for v in np.median(edge, axis=0))
+    side = int(max(h, w) * 1.12)
+    sq = Image.new("RGB", (side, side), bg)
+    sq.paste(img.convert("RGB"), ((side - w) // 2, (side - h) // 2))
+    if sq.width < MIN_UPLOAD_PX:
+        sq = sq.resize((MIN_UPLOAD_PX, MIN_UPLOAD_PX), Image.LANCZOS)
+    sq.thumbnail((MAX_UPLOAD_PX, MAX_UPLOAD_PX), Image.LANCZOS)
+    return sq
+
+
+def prepare_upload(img: Image.Image, name: str | None = None, client=None) -> bytes:
+    sq = None
+    if AI_FRAMING and client is not None and CROP_TO_JEWELLERY:
+        try:
+            sq, how = ai_frame(client, img)
+        except Exception:
+            sq = None
+    if sq is None:
+        sq = square_zoom(img)
     if SAVE_PREPARED and name:
         PREPARED_DIR.mkdir(parents=True, exist_ok=True)
         sq.save(PREPARED_DIR / f"{name}.jpg", "JPEG", quality=92)
@@ -525,11 +616,26 @@ def is_stable(p: Path) -> bool:
         return False
 
 
+def to_srgb(img: Image.Image) -> Image.Image:
+    """Convert to standard sRGB colour. iPhones save photos in Display P3; read
+    as if they were sRGB, their colours (and the gold) come out flat and dull."""
+    icc = img.info.get("icc_profile")
+    if icc:
+        try:
+            src = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+            if "srgb" not in (ImageCms.getProfileDescription(src) or "").lower():
+                return ImageCms.profileToProfile(img.convert("RGB"), src, ImageCms.createProfile("sRGB"),
+                                                 outputMode="RGB")
+        except Exception:
+            pass
+    return img.convert("RGB")
+
+
 def load_photo(path: Path) -> Image.Image:
     with Image.open(path) as im:
         img = ImageOps.exif_transpose(im)
         img.load()
-    return img
+    return to_srgb(img)
 
 
 def find_original(name: str) -> Path | None:
@@ -546,7 +652,7 @@ def _render(client, img: Image.Image, name: str, out_path: Path, on_stage,
             style: str | None = None) -> None:
     """Frame -> AI retouch -> save. The previous image (if any) goes to output/old/."""
     on_stage("framing", name=name)
-    payload = prepare_upload(img, name)
+    payload = prepare_upload(img, name, client)
     on_stage("retouching", name=name)
     data = generate(client, payload, style=style)
     result = Image.open(io.BytesIO(data)).convert("RGB")
