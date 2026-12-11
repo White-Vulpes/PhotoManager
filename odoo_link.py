@@ -185,6 +185,21 @@ def find_refs(refs) -> dict | None:
     return out
 
 
+def barcode_spelling(code: str) -> str | None:
+    """Odoo barcodes are case-sensitive (Xw65Pb is not xw65pb). The barcode as
+    Odoo spells it, when exactly one item matches ignoring case; else None."""
+    code = (code or "").strip()
+    if not _dsn() or not code:
+        return None
+    try:
+        with _connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT barcode FROM jewelry_barcode_item WHERE lower(barcode) = lower(%s)", (code,))
+            rows = [r[0] for r in cur.fetchall()]
+    except Exception:
+        return None
+    return rows[0] if len(rows) == 1 else None
+
+
 def barcode_exists(code: str) -> bool | None:
     found = existing_barcodes([code])
     return None if found is None else code.strip() in found

@@ -878,6 +878,21 @@ def assign_qr_id(stem: str, qr_id: str, overwrite: bool = False,
     return name
 
 
+def _rename(src: Path, dest: Path) -> None:
+    """Rename, also when only the capital letters change: the Mac's disk sees
+    Xw65pb.jpg and Xw65Pb.jpg as the same file, so go through a temporary name."""
+    tmp = src.with_name(src.name + ".renaming")
+    _retry_fs(os.replace, str(src), str(tmp))
+    _retry_fs(os.replace, str(tmp), str(dest))
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return a.exists() and b.exists() and os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def change_qr_id(old: str, qr_id: str, full_qr: str | None = None, weights: dict | None = None,
                  how: str = "hand", overwrite: bool = False) -> str:
     """Correct the QR ID of a finished piece: output/<old>.jpg -> output/<new>.jpg,
@@ -898,16 +913,18 @@ def change_qr_id(old: str, qr_id: str, full_qr: str | None = None, weights: dict
     src_out, dest_out = OUTPUT_DIR / f"{old}.jpg", OUTPUT_DIR / f"{name}.jpg"
     if not src_out.exists():
         raise FileNotFoundError(f"{old} isn't in the collection.")
+    case_only = name.lower() == old.lower()             # e.g. Xw65pb -> Xw65Pb
     with _claim_lock:
         for key in (old, name):
             if key in _claimed:
                 raise FileExistsError(f"{key} is being processed right now. Try again in a minute.")
-        replaced = dest_out.exists()
+        replaced = dest_out.exists() and not _same_file(src_out, dest_out)
         if replaced and not overwrite:
             raise FileExistsError(f"{name} already has a finished photo. Replace it with this one, or "
                                   "keep it and delete this photo instead.")
-        retire_output(dest_out)                      # the replaced photo is kept in output/old
-        _retry_fs(shutil.move, str(src_out), str(dest_out))
+        if replaced:
+            retire_output(dest_out)                  # the replaced photo is kept in output/old
+        _rename(src_out, dest_out)
     done_dir = INPUT_DIR / "done"
     if replaced:                                     # its original makes way for this piece's
         theirs = find_original(name)
@@ -915,16 +932,20 @@ def change_qr_id(old: str, qr_id: str, full_qr: str | None = None, weights: dict
             move(theirs, INPUT_DIR / "replaced")
     original = find_original(old)
     if original is not None and original.parent == done_dir:
-        move(original, done_dir, name)
+        if case_only:
+            _rename(original, done_dir / f"{name}{original.suffix.lower()}")
+        else:
+            move(original, done_dir, name)
     prep = PREPARED_DIR / f"{old}.jpg"
     if prep.exists():
-        _retry_fs(os.replace, str(prep), str(PREPARED_DIR / f"{name}.jpg"))
+        _rename(prep, PREPARED_DIR / f"{name}.jpg")
     if OLD_OUTPUT_DIR.exists():                         # earlier versions follow the piece
         pattern = re.compile(re.escape(old) + r"(_\d{8}-\d{6}(?:_\d+)?\.jpg)")
         for f in list(OLD_OUTPUT_DIR.iterdir()):
             m = pattern.fullmatch(f.name)
             if m:
-                _retry_fs(os.replace, str(f), str(unique_path(OLD_OUTPUT_DIR / f"{name}{m.group(1)}")))
+                target = OLD_OUTPUT_DIR / f"{name}{m.group(1)}"
+                _rename(f, target if case_only else unique_path(target))
     note = f"QR ID changed from {old}" + ("; replaced the earlier photo of this ID" if replaced else "")
     if details_text:
         note = f"full QR: {details_text} | {note}; details: {how}"

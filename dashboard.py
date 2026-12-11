@@ -965,6 +965,7 @@ def api_assign():
     stem, qr_id = body.get("stem", ""), (body.get("qr_id") or "").strip()
     if "/" in qr_id and not body.get("full_qr"):         # full QR text pasted into the ID box
         body["full_qr"], qr_id = qr_id, jp.qr_to_id(qr_id)
+    qr_id = odoo_spelling(qr_id)
     try:
         name = jp.assign_qr_id(stem, qr_id, overwrite=bool(body.get("overwrite")),
                                full_qr=body.get("full_qr"), weights=body.get("weights"),
@@ -987,6 +988,14 @@ def api_assign():
     return jsonify(name=name, warning=warn)
 
 
+def odoo_spelling(qr_id: str) -> str:
+    """Odoo tags are case-sensitive: a hand-typed xw65pb becomes Odoo's Xw65Pb
+    when exactly one item matches. Anything else is left as typed."""
+    if jp.is_odoo_tag(qr_id) and odoo_link.barcode_exists(qr_id) is False:
+        return odoo_link.barcode_spelling(qr_id) or qr_id
+    return qr_id
+
+
 @app.post("/api/change-id")
 def api_change_id():
     """Correct a finished piece's QR ID (e.g. the wrong tag was scanned or typed)."""
@@ -996,6 +1005,7 @@ def api_change_id():
         return jsonify(error="Choose a piece first."), 400
     if "/" in qr_id and not body.get("full_qr"):         # full QR text pasted into the ID box
         body["full_qr"], qr_id = qr_id, jp.qr_to_id(qr_id)
+    qr_id = odoo_spelling(qr_id)
     with lock:
         if any(j.get("name") == old and j["status"] in ("queued", "working") for j in jobs.values()):
             return jsonify(error=f"{old} is being worked on right now. Change its ID once that's finished."), 409
