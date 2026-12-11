@@ -494,6 +494,12 @@ html, body { overflow-x: clip; }
 }
 .lb-panel h2 { margin: 0; font: 500 40px/1 var(--mono); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .lb-panel .when { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.linkish { margin-top: 8px; padding: 0; border: 0; background: none; cursor: pointer; font: 500 13px var(--body);
+  color: var(--gold); text-decoration: underline; text-underline-offset: 3px; }
+.linkish:hover { color: var(--gold-hi); }
+.lb-change-foot { display: flex; justify-content: flex-end; margin-top: -4px; }
+.lb-addtag > *, .lb-addtag .tagform, .lb-addtag .tagform > * { min-width: 0; }
+.lb-addtag .field .btn.scan { flex: none; }
 .weights { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .weights dd { font-size: 15px !important; }
 .weights div { padding: 12px 12px 10px; border-left: 1px solid var(--line); }
@@ -1136,6 +1142,14 @@ html, body { overflow-x: clip; }
       <p class="eyebrow" id="lb-eyebrow">Finished piece</p>
       <h2 id="lb-id">LRG-0000</h2>
       <p class="when" id="lb-when"></p>
+      <button class="linkish" type="button" id="lb-changeid">Change QR ID</button>
+    </div>
+    <div class="lb-addtag" id="lb-change" hidden>
+      <p class="eyebrow">Correct the QR ID</p>
+      <p class="lb-addtag-sub">Scan the right tag, paste its QR text, or type the ID. The photo, your original,
+        earlier versions and videos all move to the new ID.</p>
+      <div id="lb-change-form"></div>
+      <div class="lb-change-foot"><button class="btn small" type="button" id="lb-change-cancel">Cancel</button></div>
     </div>
     <div id="lb-weights-wrap">
       <dl class="weights" id="lb-weights"></dl>
@@ -2055,6 +2069,8 @@ html, body { overflow-x: clip; }
     $("#lb-id").textContent = noqr && c.label ? c.label : c.name;
     $("#lb-when").textContent = (noqr && c.label ? `${c.name} · ` : "") + "Saved " + fmtWhen(c.mtime);
     $("#lb-noqr").hidden = !noqr;
+    $("#lb-changeid").hidden = noqr;
+    if ($("#lb-change").dataset.name !== c.name) { $("#lb-change").hidden = true; $("#lb-change").dataset.name = ""; }
     if (noqr) $("#lb-noqr-sub").textContent = c.new_product
       ? "Saved as a new product. It gets its Odoo barcode once you export and import it."
       : "Add the QR ID from its tag, or save it as a new product.";
@@ -2984,6 +3000,27 @@ html, body { overflow-x: clip; }
   $("#lb-download-details").addEventListener("click", e => {
     if (e.currentTarget.classList.contains("off")) { e.preventDefault(); toast(e.currentTarget.title); }
   });
+  /* correct a piece's QR ID */
+  $("#lb-changeid").addEventListener("click", () => {
+    const c = S.lbList[S.lbIndex]; if (!c) return;
+    const box = $("#lb-change"), slot = $("#lb-change-form");
+    if (!box.hidden) { box.hidden = true; return; }
+    box.dataset.name = c.name;
+    slot.innerHTML = "";
+    slot.appendChild(buildTagForm({
+      label: "Correct QR ID", labelRight: `now ${c.name}`, allowIdOnly: true,
+      onSave: async payload => {
+        const r = await api("/api/change-id", { method: "POST", body: JSON.stringify({ name: c.name, ...payload }) });
+        toast(r.warning ? `Now ${r.name}. ${r.warning}` : `${c.name} is now ${r.name}.`, !!r.warning);
+        box.hidden = true; box.dataset.name = "";
+        await refreshLib();
+        openByName(r.name);
+      },
+    }));
+    box.hidden = false;
+    slot.querySelector("input")?.focus();
+  });
+  $("#lb-change-cancel").addEventListener("click", () => { $("#lb-change").hidden = true; $("#lb-change").dataset.name = ""; });
   $("#lb-noqr-go").addEventListener("click", () => {
     const c = S.lbList[S.lbIndex]; if (!c) return;
     closeLb(); setView("noqr");

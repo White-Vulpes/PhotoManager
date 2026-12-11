@@ -878,6 +878,52 @@ def assign_qr_id(stem: str, qr_id: str, overwrite: bool = False,
     return name
 
 
+def change_qr_id(old: str, qr_id: str, full_qr: str | None = None, weights: dict | None = None,
+                 how: str = "hand") -> str:
+    """Correct the QR ID of a finished piece: output/<old>.jpg -> output/<new>.jpg,
+    with its original, the framed square and earlier versions renamed too.
+    The old tag details belonged to the wrong tag, so they are not carried over;
+    the new tag's details (scanned, pasted or typed) can be given instead.
+    Returns the new name."""
+    if qr_id and "/" in qr_id and not full_qr:          # full QR text pasted into the ID box
+        full_qr, qr_id = qr_id, qr_to_id(qr_id)
+    if not (qr_id or "").strip():
+        raise ValueError("Type the correct QR ID first.")
+    name = safe_filename(qr_id.strip())
+    if name == old:
+        raise ValueError(f"{old} is already its QR ID.")
+    details_text = tag_text(qr_id, full_qr, weights)
+    src_out, dest_out = OUTPUT_DIR / f"{old}.jpg", OUTPUT_DIR / f"{name}.jpg"
+    if not src_out.exists():
+        raise FileNotFoundError(f"{old} isn't in the collection.")
+    with _claim_lock:
+        for key in (old, name):
+            if key in _claimed:
+                raise FileExistsError(f"{key} is being processed right now. Try again in a minute.")
+        if dest_out.exists():
+            raise FileExistsError(f"{name} already has a finished photo. Delete that one first if this "
+                                  "photo should replace it.")
+        _retry_fs(shutil.move, str(src_out), str(dest_out))
+    done_dir = INPUT_DIR / "done"
+    original = find_original(old)
+    if original is not None and original.parent == done_dir:
+        move(original, done_dir, name)
+    prep = PREPARED_DIR / f"{old}.jpg"
+    if prep.exists():
+        _retry_fs(os.replace, str(prep), str(PREPARED_DIR / f"{name}.jpg"))
+    if OLD_OUTPUT_DIR.exists():                         # earlier versions follow the piece
+        pattern = re.compile(re.escape(old) + r"(_\d{8}-\d{6}(?:_\d+)?\.jpg)")
+        for f in list(OLD_OUTPUT_DIR.iterdir()):
+            m = pattern.fullmatch(f.name)
+            if m:
+                _retry_fs(os.replace, str(f), str(unique_path(OLD_OUTPUT_DIR / f"{name}{m.group(1)}")))
+    note = f"QR ID changed from {old}"
+    if details_text:
+        note = f"full QR: {details_text} | {note}; details: {how}"
+    log({"source": f"{old}.jpg", "qr_id": name, "status": "renamed", "output": dest_out.name, "note": note})
+    return name
+
+
 def run_once(client, dry_run: bool) -> int:
     files = [p for p in pending_files() if is_stable(p)]
     for p in files:

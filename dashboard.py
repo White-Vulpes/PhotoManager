@@ -987,6 +987,42 @@ def api_assign():
     return jsonify(name=name, warning=warn)
 
 
+@app.post("/api/change-id")
+def api_change_id():
+    """Correct a finished piece's QR ID (e.g. the wrong tag was scanned or typed)."""
+    body = request.json or {}
+    old, qr_id = _safe_key(body.get("name")), (body.get("qr_id") or "").strip()
+    if not old:
+        return jsonify(error="Choose a piece first."), 400
+    if "/" in qr_id and not body.get("full_qr"):         # full QR text pasted into the ID box
+        body["full_qr"], qr_id = qr_id, jp.qr_to_id(qr_id)
+    with lock:
+        if any(j.get("name") == old and j["status"] in ("queued", "working") for j in jobs.values()):
+            return jsonify(error=f"{old} is being worked on right now. Change its ID once that's finished."), 409
+    linked = (odoo_link.photo_status([old], jp.OUTPUT_DIR) or {}).get(old)   # before the file moves
+    try:
+        name = jp.change_qr_id(old, qr_id, full_qr=body.get("full_qr"), weights=body.get("weights"),
+                               how=body.get("how") or "hand")
+    except FileExistsError as e:
+        return jsonify(error=str(e)), 409
+    except (FileNotFoundError, ValueError) as e:
+        return jsonify(error=str(e)), 400
+    jv.rename_piece(old, name, kind="piece")
+    if DETAILS_DIR.exists():
+        for f in DETAILS_DIR.glob(f"{old}.*.jpg"):
+            f.unlink(missing_ok=True)
+    warnings = []
+    if linked is not None:                                # the wrong ID is an item in Odoo
+        warnings.append(f"{old} is an item in Odoo" + (" and this photo may already be its Design Photo"
+                        if linked == "linked" else "") + ". Check that item in Odoo and fix its photo there.")
+    if jp.is_odoo_tag(qr_id):
+        if odoo_link.barcode_exists(qr_id) is False:
+            warnings.append(f"Odoo has no item with barcode {qr_id}. Check the tag.")
+    elif jp.QR_ID_PATTERN and not re.match(jp.QR_ID_PATTERN, qr_id):
+        warnings.append(f"{qr_id} doesn't look like your usual tag format.")
+    return jsonify(name=name, warning=" ".join(warnings) or None)
+
+
 @app.get("/api/odoo-options")
 def api_odoo_options():
     opts = odoo_link.options()

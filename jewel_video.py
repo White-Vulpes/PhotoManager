@@ -324,13 +324,14 @@ def list_videos() -> list[dict]:
     return out
 
 
-def rename_piece(old: str, new: str) -> None:
-    """A photo with no QR got its ID: its videos now belong to that ID."""
+def rename_piece(old: str, new: str, kind: str = "no_qr") -> None:
+    """A photo with no QR got its ID (kind "no_qr"), or a piece's QR ID was
+    corrected (kind "piece"): its videos now belong to the new ID."""
     for j in VIDEO_DIR.glob("*.json") if VIDEO_DIR.exists() else []:
         try:
             meta = json.loads(j.read_text(encoding="utf-8"))
         except ValueError:
             continue
-        if meta.get("name") == old and meta.get("kind") == "no_qr":
+        if meta.get("name") == old and meta.get("kind") == kind:
             meta.update(name=new, kind="piece")
             j.write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
