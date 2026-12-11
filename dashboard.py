@@ -1002,9 +1002,9 @@ def api_change_id():
     linked = (odoo_link.photo_status([old], jp.OUTPUT_DIR) or {}).get(old)   # before the file moves
     try:
         name = jp.change_qr_id(old, qr_id, full_qr=body.get("full_qr"), weights=body.get("weights"),
-                               how=body.get("how") or "hand")
+                               how=body.get("how") or "hand", overwrite=bool(body.get("overwrite")))
     except FileExistsError as e:
-        return jsonify(error=str(e)), 409
+        return jsonify(error=str(e), conflict="processed" not in str(e)), 409
     except (FileNotFoundError, ValueError) as e:
         return jsonify(error=str(e)), 400
     jv.rename_piece(old, name, kind="piece")

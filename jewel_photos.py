@@ -879,11 +879,13 @@ def assign_qr_id(stem: str, qr_id: str, overwrite: bool = False,
 
 
 def change_qr_id(old: str, qr_id: str, full_qr: str | None = None, weights: dict | None = None,
-                 how: str = "hand") -> str:
+                 how: str = "hand", overwrite: bool = False) -> str:
     """Correct the QR ID of a finished piece: output/<old>.jpg -> output/<new>.jpg,
     with its original, the framed square and earlier versions renamed too.
     The old tag details belonged to the wrong tag, so they are not carried over;
     the new tag's details (scanned, pasted or typed) can be given instead.
+    With overwrite, a finished photo already under the new ID is replaced: it
+    moves to output/old/ and its original to input/replaced/, as with Regenerate.
     Returns the new name."""
     if qr_id and "/" in qr_id and not full_qr:          # full QR text pasted into the ID box
         full_qr, qr_id = qr_id, qr_to_id(qr_id)
@@ -900,11 +902,17 @@ def change_qr_id(old: str, qr_id: str, full_qr: str | None = None, weights: dict
         for key in (old, name):
             if key in _claimed:
                 raise FileExistsError(f"{key} is being processed right now. Try again in a minute.")
-        if dest_out.exists():
-            raise FileExistsError(f"{name} already has a finished photo. Delete that one first if this "
-                                  "photo should replace it.")
+        replaced = dest_out.exists()
+        if replaced and not overwrite:
+            raise FileExistsError(f"{name} already has a finished photo. Replace it with this one, or "
+                                  "keep it and delete this photo instead.")
+        retire_output(dest_out)                      # the replaced photo is kept in output/old
         _retry_fs(shutil.move, str(src_out), str(dest_out))
     done_dir = INPUT_DIR / "done"
+    if replaced:                                     # its original makes way for this piece's
+        theirs = find_original(name)
+        if theirs is not None and theirs.parent == done_dir:
+            move(theirs, INPUT_DIR / "replaced")
     original = find_original(old)
     if original is not None and original.parent == done_dir:
         move(original, done_dir, name)
@@ -917,7 +925,7 @@ def change_qr_id(old: str, qr_id: str, full_qr: str | None = None, weights: dict
             m = pattern.fullmatch(f.name)
             if m:
                 _retry_fs(os.replace, str(f), str(unique_path(OLD_OUTPUT_DIR / f"{name}{m.group(1)}")))
-    note = f"QR ID changed from {old}"
+    note = f"QR ID changed from {old}" + ("; replaced the earlier photo of this ID" if replaced else "")
     if details_text:
         note = f"full QR: {details_text} | {note}; details: {how}"
     log({"source": f"{old}.jpg", "qr_id": name, "status": "renamed", "output": dest_out.name, "note": note})
